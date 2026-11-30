@@ -61,8 +61,10 @@ input:focus-visible, button:focus-visible, select:focus-visible, .upload:focus-w
 .upload { position: relative; display: inline-flex; align-items: center; cursor: pointer; background: var(--accent); color: var(--surface); font-weight: 700; border-radius: 6px; padding: 7px 14px; white-space: nowrap; }
 .upload.loaded { background: var(--surface); color: var(--accent); border: 1px solid var(--accent); padding: 6px 13px; }
 .upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.fname { font-size: .82rem; color: var(--muted); max-width: 260px; overflow-wrap: anywhere; }
-.fname b { color: var(--fg); font-weight: 500; }
+.flist { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.flist li { display: inline-flex; align-items: center; gap: 2px; font-size: .82rem; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 99px; padding: 2px 2px 2px 10px; overflow-wrap: anywhere; }
+.flist b { color: var(--fg); font-weight: 500; margin-right: 4px; }
+.bar.drag { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .hint { font-size: .8rem; color: var(--muted); flex-basis: 100%; margin: 0; }
 .err { color: var(--bad); font-weight: 500; }
 
@@ -146,14 +148,10 @@ tr.excluded .toggle { background: var(--minus); border-color: var(--minus); colo
       <input class="limit-input" id="limit" type="text" inputmode="numeric" autocomplete="off">
     </div>
     <div class="field">
-      <span>카드사 엑셀 1</span>
-      <div class="slot"><label class="upload" id="up-0" for="file-0">파일 선택<input id="file-0" type="file" accept=".xls,.xlsx,.csv"></label><span class="fname" id="fname-0"></span></div>
+      <span>카드사 엑셀 (여러 개 한꺼번에 선택 가능)</span>
+      <div class="slot"><label class="upload" id="up" for="files">파일 선택<input id="files" type="file" accept=".xls,.xlsx,.csv" multiple></label><ul class="flist" id="flist"></ul></div>
     </div>
-    <div class="field">
-      <span>카드사 엑셀 2</span>
-      <div class="slot"><label class="upload" id="up-1" for="file-1">파일 선택<input id="file-1" type="file" accept=".xls,.xlsx,.csv"></label><span class="fname" id="fname-1"></span></div>
-    </div>
-    <p class="hint" id="hint">카드사 승인내역 엑셀 2개를 올리면 유통사업부 카드 5장(8341 · 5152 · 규림 1645 · 담민 6116 · 은영 0273) 내역만 골라 한도 하나로 합산해요. 파일은 이 브라우저 안에서만 읽고 어디에도 저장하지 않아요.</p>
+    <p class="hint" id="hint">카드사 승인내역 엑셀을 여러 개 한꺼번에 선택하거나 이 칸에 끌어다 놓으면 유통사업부 카드 5장(8341 · 5152 · 규림 1645 · 담민 6116 · 은영 0273) 내역만 골라 한도 하나로 합산해요. 파일은 이 브라우저 안에서만 읽고 어디에도 저장하지 않아요.</p>
   </div>
 
   <div id="main"></div>
@@ -177,7 +175,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 const state = {
   limit: 0,
-  files: [null, null],       // { name, period, tx }
+  files: [],                 // { name, period, tx }
   excluded: new Set(),
   manual: []
 };
@@ -233,7 +231,7 @@ function parseSheet(rows) {
   return { period, tx };
 }
 
-function loadFile(slot, file) {
+function loadFile(file) {
   const hint = document.getElementById('hint');
   const reader = new FileReader();
   reader.onload = e => {
@@ -246,14 +244,14 @@ function loadFile(slot, file) {
         period = period || res.period; tx = tx.concat(res.tx);
       }
       if (!tx.length) {
-        hint.innerHTML = `<span class="err">${esc(file.name)}에서 유통사업부 카드 승인내역을 찾지 못했어요. 카드사 "승인내역 조회" 엑셀이 맞는지 확인해 주세요.</span>`;
+        hint.innerHTML += `<span class="err">${esc(file.name)}에서 유통사업부 카드 승인내역을 찾지 못했어요. 카드사 "승인내역 조회" 엑셀이 맞는지 확인해 주세요.</span><br>`;
         return;
       }
-      state.files[slot] = { name: file.name, period, tx };
-      hint.textContent = '';
+      const i = state.files.findIndex(f => f.name === file.name);   // 같은 이름이면 새 파일로 교체
+      if (i >= 0) state.files[i] = { name: file.name, period, tx }; else state.files.push({ name: file.name, period, tx });
       render();
     } catch (err) {
-      hint.innerHTML = `<span class="err">${esc(file.name)} 파일을 읽지 못했어요. 카드사에서 받은 원본 엑셀을 그대로 올려 주세요.</span>`;
+      hint.innerHTML += `<span class="err">${esc(file.name)} 파일을 읽지 못했어요. 카드사에서 받은 원본 엑셀을 그대로 올려 주세요.</span><br>`;
     }
   };
   reader.readAsArrayBuffer(file);
@@ -262,8 +260,7 @@ function loadFile(slot, file) {
 function allTx() {
   const seen = new Set(), out = [];
   for (const f of state.files) {
-    if (!f) continue;
-    for (const t of f.tx) { if (seen.has(t.id)) continue; seen.add(t.id); out.push(t); }   // 두 파일에 같은 건이 있으면 한 번만
+    for (const t of f.tx) { if (seen.has(t.id)) continue; seen.add(t.id); out.push(t); }   // 여러 파일에 같은 건이 있으면 한 번만
   }
   return out;
 }
@@ -294,13 +291,12 @@ function cardHTML(c, list) {
 }
 
 function render() {
-  const loaded = state.files.filter(Boolean);
-  state.files.forEach((f, i) => {
-    document.getElementById('fname-' + i).innerHTML = f ? `<b>${esc(f.name)}</b> · ${f.tx.length}건` : '';
-    const up = document.getElementById('up-' + i);
-    up.classList.toggle('loaded', !!f);
-    up.firstChild.nodeValue = f ? '다시 선택' : '파일 선택';
-  });
+  const loaded = state.files;
+  document.getElementById('flist').innerHTML = loaded.map((f, i) =>
+    `<li><b>${esc(f.name)}</b>${f.tx.length}건<button class="x" data-file="${i}" aria-label="${esc(f.name)} 빼기">×</button></li>`).join('');
+  const up = document.getElementById('up');
+  up.classList.toggle('loaded', loaded.length > 0);
+  up.firstChild.nodeValue = loaded.length ? '파일 추가' : '파일 선택';
   const periods = [...new Set(loaded.map(f => f.period).filter(Boolean))];
   document.getElementById('period').innerHTML = periods.length ? `조회기간 <b>${esc(periods.join(' / '))}</b>` : '';
 
@@ -373,10 +369,22 @@ limitEl.addEventListener('input', () => {
   limitEl.value = v ? v.toLocaleString('ko-KR') : '';
   render();
 });
-[0, 1].forEach(i => document.getElementById('file-' + i).addEventListener('change', e => {
-  if (e.target.files[0]) loadFile(i, e.target.files[0]);
+function loadFiles(files) {
+  document.getElementById('hint').innerHTML = '';
+  [...files].forEach(loadFile);
+}
+document.getElementById('files').addEventListener('change', e => {
+  loadFiles(e.target.files);
   e.target.value = '';
-}));
+});
+document.getElementById('flist').addEventListener('click', e => {
+  const x = e.target.closest('[data-file]');
+  if (x) { state.files.splice(+x.dataset.file, 1); render(); }
+});
+const bar = document.querySelector('.bar');
+bar.addEventListener('dragover', e => { e.preventDefault(); bar.classList.add('drag'); });
+bar.addEventListener('dragleave', () => bar.classList.remove('drag'));
+bar.addEventListener('drop', e => { e.preventDefault(); bar.classList.remove('drag'); loadFiles(e.dataTransfer.files); });
 const main = document.getElementById('main');
 main.addEventListener('click', e => {
   const tg = e.target.closest('.toggle');
