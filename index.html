@@ -10,7 +10,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <style>
-/* 레이아웃: 상단(본부명 · 월 이동 · 로그아웃) → 업로드 바 → 탭(현황 / 승인내역 / 설정) */
+/* 레이아웃: 상단(본부명 · 월 이동) → 업로드 바 → 탭(현황 / 승인내역 · 차감 / 한도 설정 / 조직 · 카드) */
 :root {
   --bg: #f3f5f7;
   --surface: #ffffff;
@@ -41,7 +41,7 @@ body {
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 24px 48px;
 }
-.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 20px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 20px; }
 header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
 h1 small { display: block; font-size: .85rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
@@ -52,9 +52,10 @@ h1 small { display: block; font-size: .85rem; font-weight: 500; color: var(--mut
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .pad { padding: 16px 18px; display: grid; gap: 12px; }
 .narrow { max-width: 420px; margin: 40px auto 0; width: 100%; }
+.stack { display: grid; gap: 20px; }
 .field { display: grid; gap: 4px; }
 .field > label, .field > span { font-size: .75rem; color: var(--muted); letter-spacing: .04em; font-weight: 500; }
-input[type="text"], input[type="email"], input[type="password"], input[type="number"], select {
+input[type="text"], input[type="number"], select {
   font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; width: 100%; min-width: 0;
 }
 .money { font-family: var(--font-num); text-align: right; }
@@ -62,6 +63,7 @@ input:focus-visible, button:focus-visible, select:focus-visible, .upload:focus-w
 button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 6px 12px; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 700; }
 .btn-minus { background: var(--minus); border-color: var(--minus); color: var(--surface); font-weight: 700; }
+.small { font-size: .78rem; padding: 3px 9px; white-space: nowrap; }
 .x { border: 0; background: transparent; color: var(--muted); padding: 2px 8px; }
 .empty { color: var(--muted); font-size: .88rem; margin: 0; }
 .err { color: var(--bad); font-weight: 500; }
@@ -105,6 +107,16 @@ th.a, td.a { text-align: right; font-family: var(--font-num); font-variant-numer
 td.d { font-family: var(--font-num); color: var(--muted); white-space: nowrap; font-size: .8rem; }
 td.c { text-align: center; white-space: nowrap; }
 td.a.neg { color: var(--bad); }
+td .note { display: block; }
+td input, td select { padding: 5px 8px; }
+td input.num { width: 72px; }
+td input.amt { width: 120px; }
+.lv0 td { font-weight: 700; }
+.lv1 td:first-child { padding-left: 10px; }
+.lv2 td:first-child { padding-left: 28px; }
+.lv3 td:first-child { padding-left: 46px; }
+.lv2 td:first-child::before, .lv3 td:first-child::before { content: "ㄴ "; color: var(--muted); }
+.kind { font-size: .68rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-left: 6px; font-weight: 500; white-space: nowrap; }
 .tag { font-size: .68rem; padding: 0 6px; border-radius: 4px; margin-left: 4px; white-space: nowrap; }
 .tag.pend { color: var(--warn); border: 1px solid currentColor; }
 .tag.cancel { color: var(--muted); border: 1px solid currentColor; }
@@ -115,22 +127,20 @@ tr.excluded td.a { color: var(--minus); text-decoration: line-through; }
 .toggle { font-size: .78rem; padding: 3px 10px; white-space: nowrap; }
 tr.excluded .toggle { background: var(--minus); border-color: var(--minus); color: var(--surface); }
 
-.dept { overflow: hidden; }
-.dept-head { padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); }
-.dept-head h2 { margin: 0; font-size: 1rem; }
-.dept-head h2 span { color: var(--muted); font-weight: 500; font-size: .88rem; margin-left: 6px; }
-.dept-sum { font-family: var(--font-num); font-weight: 600; }
+.unit-head { padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); }
+.unit-head h2 { margin: 0; font-size: 1rem; }
+.unit-head h2 span { color: var(--muted); font-weight: 500; font-size: .85rem; margin-left: 6px; }
+.unit-sum { font-family: var(--font-num); font-weight: 600; }
 .card-label { background: var(--bg); font-size: .78rem; font-weight: 700; color: var(--muted); }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; align-items: end; }
 .manual-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .manual-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: .88rem; background: var(--minus-soft); border-radius: 6px; padding: 5px 6px 5px 10px; }
 .manual-list .amt { font-family: var(--font-num); color: var(--minus); }
-.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; align-items: start; }
-.settings h3, .pad h3 { margin: 0; font-size: .9rem; }
-td input, td select { padding: 5px 8px; }
-td .note { display: block; }
+.pad h3 { margin: 0; font-size: .9rem; }
+.share { display: inline-flex; gap: 4px; }
+.notice { white-space: pre-wrap; font-family: var(--font-body); font-size: .92rem; background: var(--bg); border-radius: 8px; padding: 12px 14px; margin: 0; }
 
-#toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: .88rem; max-width: calc(100% - 32px); z-index: 10; }
+#toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: .88rem; max-width: calc(100% - 32px); z-index: 10; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .meter i { transition: none; } }
 </style>
 </head>
@@ -147,10 +157,14 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const pad2 = n => String(n).padStart(2, '0');
 const thisMonth = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1); };
 const shiftMonth = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; while (mo < 1) { mo += 12; y--; } while (mo > 12) { mo -= 12; y++; } return y + '-' + pad2(mo); };
+const monthLabel = m => { const [y, mo] = m.split('-'); return `${y}년 ${Number(mo)}월`; };
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), 3500);
+}
+function copy(text, done) {
+  navigator.clipboard.writeText(text).then(() => toast(done), () => toast('복사하지 못했어요. 직접 선택해서 복사해 주세요.'));
 }
 
 // ---------- Supabase 연결 ----------
@@ -165,23 +179,23 @@ async function q(p) { const { data, error } = await p; if (error) throw error; r
 async function run(fn) { try { await fn(); } catch (e) { console.error(e); toast('저장하지 못했어요: ' + (e.message || e)); } }
 
 // ---------- 상태 ----------
-// 주소 끝에 ?view 를 붙이면 팀 공유용 한도 안내 화면: 그 달의 한도만 보여주고 사용내역 · 금액은 불러오지도 않음
-const VIEW = new URLSearchParams(location.search).has('view');
+// 주소 끝에 ?view 를 붙이면 한도 안내 화면(사용내역 · 금액은 불러오지도 않음). ?view=<조직 id> 는 그 조직과 하위 한도만
+const params = new URLSearchParams(location.search);
+const VIEW = params.has('view');
+const VIEW_UNIT = params.get('view') || '';
 
 const state = {
-  month: thisMonth(), tab: 'overview', deptFilter: '',
-  settings: {}, departments: [], cards: [], budgets: [], tx: [], adj: []
+  month: thisMonth(), tab: 'overview', filter: '',
+  units: [], cards: [], budgets: [], tx: [], adj: []
 };
 
 async function loadAll() {
-  const [settings, departments, cards, budgets] = await Promise.all([
-    q(sb.from('settings').select('*')),
-    q(sb.from('departments').select('*').order('sort').order('created_at')),
+  const [units, cards, budgets] = await Promise.all([
+    q(sb.from('units').select('*').order('sort').order('created_at')),
     VIEW ? [] : q(sb.from('cards').select('*').order('last4')),
     q(sb.from('budgets').select('*'))
   ]);
-  state.settings = Object.fromEntries(settings.map(r => [r.key, r.value]));
-  Object.assign(state, { departments, cards, budgets });
+  Object.assign(state, { units, cards, budgets });
   await loadMonth();
 }
 async function loadMonth() {
@@ -193,11 +207,27 @@ async function loadMonth() {
   Object.assign(state, { tx, adj });
 }
 
-// 해당 월 한도: 그 달 값이 없으면 가장 최근 이전 달 값을 이어서 씀
-function budgetFor(scope, month = state.month) {
-  const rows = state.budgets.filter(b => b.scope === scope && b.month <= month).sort((a, b) => b.month.localeCompare(a.month));
-  return rows.length ? { amount: Number(rows[0].amount), from: rows[0].month } : null;
+// ---------- 조직 트리 ----------
+const unitById = id => state.units.find(u => u.id === id);
+const childrenOf = id => state.units.filter(u => (u.parent_id || null) === (id || null));
+function flatTree(rootId = null, depth = 0, out = []) {
+  for (const u of childrenOf(rootId)) { out.push({ u, depth }); flatTree(u.id, depth + 1, out); }
+  return out;
 }
+function subtreeIds(id) { const ids = [id]; childrenOf(id).forEach(c => ids.push(...subtreeIds(c.id))); return ids; }
+const hqUnit = () => childrenOf(null)[0];
+
+// 그 달 한도: 그 달 값이 없으면 가장 최근 이전 달 값을 이어서 씀
+function budgetFor(unitId, month = state.month) {
+  const rows = state.budgets.filter(b => b.unit_id === unitId && b.month <= month).sort((a, b) => b.month.localeCompare(a.month));
+  if (!rows.length) return null;
+  const r = rows[0];
+  return { headcount: Number(r.headcount), per_person: Number(r.per_person), lump: Number(r.lump), from: r.month };
+}
+const limitOf = b => (b ? (b.lump > 0 ? b.lump : b.headcount * b.per_person) : 0);
+const limitFor = id => limitOf(budgetFor(id));
+const formula = b => (!b ? '미입력' : b.lump > 0 ? `일괄 ${won(b.lump)}` : `${b.headcount}명 × ${won(b.per_person)}`);
+const childAlloc = id => childrenOf(id).reduce((n, c) => n + limitFor(c.id), 0);
 
 // ---------- 엑셀 읽기 ----------
 function last4(cell) { const d = String(cell).replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : ''; }
@@ -289,7 +319,7 @@ function readFile(file) {
 
 async function uploadFiles(files) {
   const hint = $('#hint');
-  if (!state.cards.length) { hint.innerHTML = '<span class="err">먼저 설정 탭에서 카드를 등록해 주세요.</span>'; return; }
+  if (!state.cards.length) { hint.innerHTML = '<span class="err">먼저 조직 · 카드 탭에서 카드를 등록해 주세요.</span>'; return; }
   const myCards = new Set(state.cards.map(c => c.last4));
   const msgs = [], byId = new Map();
   let skipped = 0;
@@ -318,19 +348,19 @@ async function uploadFiles(files) {
 }
 
 // ---------- 계산 ----------
-function deptOf(l4) { const c = state.cards.find(x => x.last4 === l4); return c ? c.department_id || '' : ''; }
 function stats() {
-  const by = {};
-  const get = id => (by[id] ||= { used: 0, excl: 0, manual: 0, count: 0 });
+  const own = {};
+  const get = id => (own[id] ||= { used: 0, excl: 0, manual: 0, count: 0 });
+  const unitOfCard = Object.fromEntries(state.cards.map(c => [c.last4, c.unit_id || '']));
   for (const t of state.tx) {
-    const s = get(deptOf(t.card_last4));
+    const s = get(unitOfCard[t.card_last4] ?? '');
     s.used += Number(t.net); if (t.excluded) s.excl += Number(t.net); if (!t.cancelled) s.count++;
   }
-  for (const a of state.adj) get(a.department_id || '').manual += Number(a.amount);
-  const total = { used: 0, excl: 0, manual: 0, count: 0 };
-  Object.values(by).forEach(s => { for (const k in total) total[k] += s[k]; });
+  for (const a of state.adj) get(a.unit_id || '').manual += Number(a.amount);
+  const sum = ids => ids.reduce((acc, id) => { const s = own[id]; if (s) for (const k in acc) acc[k] += s[k]; return acc; }, { used: 0, excl: 0, manual: 0, count: 0 });
+  const total = sum([...Object.keys(own)]);
   const team = s => s.used - s.excl - s.manual;
-  return { by, total, team };
+  return { own, total, team, rolled: id => sum(subtreeIds(id)), unassigned: own[''] };
 }
 function level(limit, used) {
   if (!limit) return { lvl: 'none', pct: 0, label: '한도 미입력' };
@@ -338,6 +368,24 @@ function level(limit, used) {
   if (used > limit) return { lvl: 'bad', pct: 100, label: '한도 초과' };
   return pct >= 80 ? { lvl: 'warn', pct, label: `${pct.toFixed(0)}% · 주의` } : { lvl: 'ok', pct, label: `${pct.toFixed(0)}% 사용` };
 }
+
+// ---------- 팀장 안내 문구 ----------
+function noticeText(unitId) {
+  const u = unitById(unitId), hq = hqUnit();
+  const b = budgetFor(unitId);
+  const lines = [`[${hq ? hq.name : ''} 팀케어 한도 안내 · ${monthLabel(state.month)}]`, '',
+    `${u.name}${u.leader ? ` (${u.leader})` : ''}`, `한도 ${won(limitOf(b))}${b && b.lump === 0 ? ` = ${formula(b)}` : b ? ' (일괄)' : ''}`];
+  const kids = flatTree(unitId);
+  if (kids.length) {
+    lines.push('', '배정 내역');
+    kids.forEach(({ u: c, depth }) => {
+      const cb = budgetFor(c.id);
+      lines.push(`${'  '.repeat(depth)}- ${c.name}${c.leader ? ` (${c.leader})` : ''}: ${won(limitOf(cb))}${cb && cb.lump === 0 ? ` (${formula(cb)})` : ''}`);
+    });
+  }
+  return lines.join('\n');
+}
+const viewLink = id => location.origin + location.pathname + '?view' + (id ? '=' + id : '');
 
 // ---------- 화면 ----------
 function renderSetup() {
@@ -364,33 +412,29 @@ function renderShell() {
     <h1 id="hq-title"></h1>
     <div class="who">
       <span class="monthnav"><button id="prev" aria-label="이전 달">‹</button><b id="month"></b><button id="next" aria-label="다음 달">›</button></span>
-      ${VIEW ? '' : '<button id="share">팀 공유 링크 복사 (한도만)</button>'}
     </div>
   </header>
   ${VIEW ? '' : `<div class="panel bar" id="bar">
     <label class="upload" for="files">카드사 엑셀 올리기<input id="files" type="file" accept=".xls,.xlsx,.csv" multiple></label>
     <span id="hint">여러 파일을 한꺼번에 선택하거나 여기에 끌어다 놓으세요. 등록된 카드 내역만 저장하고, 이미 올린 건은 중복 없이 갱신돼요.</span>
-  </div>`}
-  ${VIEW ? '' : `<nav class="tabs" role="tablist">
+  </div>
+  <nav class="tabs" role="tablist">
     <button role="tab" data-tab="overview">현황</button>
     <button role="tab" data-tab="tx">승인내역 · 차감</button>
-    <button role="tab" data-tab="settings">설정</button>
+    <button role="tab" data-tab="limits">한도 설정 · 공유</button>
+    <button role="tab" data-tab="org">조직 · 카드</button>
   </nav>`}
   <main id="view"></main>`;
   $('#prev').onclick = () => changeMonth(-1);
   $('#next').onclick = () => changeMonth(1);
   if (!VIEW) {
-    $('#share').onclick = () => {
-      const url = location.origin + location.pathname + '?view';
-      navigator.clipboard.writeText(url).then(() => toast('한도 안내 링크를 복사했어요: ' + url), () => toast('이 주소를 공유하세요: ' + url));
-    };
     $('#files').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadFiles(f); });
     const bar = $('#bar');
     bar.addEventListener('dragover', e => { e.preventDefault(); bar.classList.add('drag'); });
     bar.addEventListener('dragleave', () => bar.classList.remove('drag'));
     bar.addEventListener('drop', e => { e.preventDefault(); bar.classList.remove('drag'); uploadFiles([...e.dataTransfer.files]); });
+    document.querySelectorAll('[data-tab]').forEach(b => (b.onclick = () => { state.tab = b.dataset.tab; render(); }));
   }
-  document.querySelectorAll('[data-tab]').forEach(b => (b.onclick = () => { state.tab = b.dataset.tab; render(); }));
   const view = $('#view');
   view.addEventListener('click', onClick);
   view.addEventListener('change', onChange);
@@ -401,31 +445,32 @@ async function changeMonth(k) { state.month = shiftMonth(state.month, k); await 
 
 function render() {
   if (!$('#view')) renderShell();
-  $('#hq-title').innerHTML = `${esc(state.settings.hq_name || '본부')} 팀케어 한도<small>민정 팀케어카드 한도체크</small>`;
+  const hq = hqUnit();
+  $('#hq-title').innerHTML = `${esc(hq ? hq.name : '본부')} 팀케어 한도<small>민정 팀케어카드 한도체크</small>`;
   $('#month').textContent = state.month;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
-  $('#view').innerHTML = VIEW ? viewLimits() : { overview: viewOverview, tx: viewTx, settings: viewSettings }[state.tab]();
+  $('#view').innerHTML = VIEW ? viewNotice() : { overview: viewOverview, tx: viewTx, limits: viewLimits, org: viewOrg }[state.tab]();
 }
 
+const unitLabel = u => `${esc(u.name)}<span class="kind">${esc(u.kind)}</span>`;
+
 function viewOverview() {
-  const s = stats();
-  const hq = budgetFor('hq')?.amount || 0;
+  const s = stats(), hq = hqUnit();
+  const hqLimit = hq ? limitFor(hq.id) : 0;
   const used = s.team(s.total);
-  const L = level(hq, used);
-  const assigned = state.departments.reduce((n, d) => n + (budgetFor(d.id)?.amount || 0), 0);
-  const rows = state.departments.map(d => {
-    const st = s.by[d.id] || { used: 0, excl: 0, manual: 0, count: 0 };
-    const lim = budgetFor(d.id)?.amount || 0, u = s.team(st), l = level(lim, u);
-    return `<tr><td>${esc(d.name)}</td><td>${esc(d.manager)}</td><td class="a">${lim ? won(lim) : '—'}</td><td class="a">${won(u)}</td>
-      <td class="a ${lim && u > lim ? 'neg' : ''}">${lim ? won(lim - u) : '—'}</td><td class="c"><span class="state ${l.lvl}">${l.label}</span></td></tr>`;
+  const L = level(hqLimit, used);
+  const rows = flatTree().map(({ u, depth }) => {
+    const lim = limitFor(u.id), st = s.rolled(u.id), uu = s.team(st), l = level(lim, uu);
+    return `<tr class="lv${depth}"><td>${unitLabel(u)}</td><td>${esc(u.leader)}</td><td class="a">${lim ? won(lim) : '—'}</td><td class="a">${won(uu)}</td>
+      <td class="a ${lim && uu > lim ? 'neg' : ''}">${lim ? won(lim - uu) : '—'}</td><td class="c"><span class="state ${l.lvl}">${l.label}</span></td></tr>`;
   }).join('');
-  const un = s.by[''];
-  const unRow = un && (un.used || un.manual) ? `<tr><td colspan="3" class="err">부서 미지정 카드</td><td class="a">${won(s.team(un))}</td><td colspan="2"></td></tr>` : '';
+  const un = s.unassigned;
+  const unRow = un && (un.used || un.manual) ? `<tr><td colspan="3" class="err">조직 미지정 카드</td><td class="a">${won(s.team(un))}</td><td colspan="2"></td></tr>` : '';
   return `
-  <div style="display:grid;gap:20px">
+  <div class="stack">
     <section class="panel pad">
       <div class="sum-top">
-        <div class="remain"><small>${esc(state.settings.hq_name || '본부')} 통합 잔여한도 · ${state.month}</small><div class="big ${hq && used > hq ? 'neg' : ''}">${hq ? won(hq - used) : '—'}</div></div>
+        <div class="remain"><small>${esc(hq ? hq.name : '본부')} 통합 잔여한도 · ${state.month}</small><div class="big ${hqLimit && used > hqLimit ? 'neg' : ''}">${hqLimit ? won(hqLimit - used) : '—'}</div></div>
         <span class="state ${L.lvl}">${L.label}</span>
       </div>
       <div class="meter"><i class="${L.lvl === 'bad' ? 'bad' : L.lvl === 'warn' ? 'warn' : ''}" style="width:${L.pct}%"></i></div>
@@ -434,45 +479,23 @@ function viewOverview() {
         <dt>다른 한도 사용 (제외 표시)</dt><dd class="minus">${minusWon(s.total.excl)}</dd>
         <dt>수기 차감</dt><dd class="minus">${minusWon(s.total.manual)}</dd>
         <dt class="total">팀케어 사용액</dt><dd class="total">${won(used)}</dd>
-        <dt>본부 통합 한도</dt><dd>${hq ? won(hq) : '미입력'}</dd>
-        <dt>부서 배정 합계</dt><dd>${won(assigned)}${hq && assigned > hq ? ' <span class="err">· 본부 한도 초과</span>' : ''}</dd>
+        <dt>본부 통합 한도</dt><dd>${hqLimit ? won(hqLimit) : '미입력'}</dd>
       </dl>
       ${state.tx.length ? '' : `<p class="note">${state.month} 에 저장된 내역이 아직 없어요.</p>`}
     </section>
     <section class="panel">
       <div class="tbl-wrap"><table>
-        <thead><tr><th>부서</th><th>팀장</th><th class="a">배정 한도</th><th class="a">사용액</th><th class="a">잔여</th><th></th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="6" class="empty">설정 탭에서 부서를 추가해 주세요.</td></tr>'}${unRow}</tbody>
+        <thead><tr><th>조직</th><th>담당</th><th class="a">한도</th><th class="a">사용액 (하위 포함)</th><th class="a">잔여</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</td></tr>'}${unRow}</tbody>
       </table></div>
     </section>
   </div>`;
 }
 
-// 팀 공유용: 그 달의 본부 · 부서 한도만
-function viewLimits() {
-  const hq = budgetFor('hq');
-  const rows = state.departments.map(d => {
-    const b = budgetFor(d.id);
-    return `<tr><td>${esc(d.name)}</td><td>${esc(d.manager)}</td><td class="a">${b ? won(b.amount) : '—'}</td></tr>`;
-  }).join('');
-  return `
-  <div style="display:grid;gap:20px">
-    <section class="panel pad">
-      <div class="remain"><small>${esc(state.settings.hq_name || '본부')} 통합 한도 · ${state.month}</small><div class="big">${hq ? won(hq.amount) : '—'}</div></div>
-      ${hq ? '' : `<p class="note">${state.month} 한도가 아직 정해지지 않았어요.</p>`}
-    </section>
-    <section class="panel">
-      <div class="tbl-wrap"><table>
-        <thead><tr><th>부서</th><th>팀장</th><th class="a">배정 한도</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="3" class="empty">아직 부서가 없어요.</td></tr>'}</tbody>
-      </table></div>
-    </section>
-  </div>`;
-}
-
-function deptOptions(sel, withAll) {
-  return (withAll ? `<option value="">전체 부서</option>` : '') +
-    state.departments.map(d => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}${d.manager ? ' · ' + esc(d.manager) : ''}</option>`).join('');
+function unitOptions(sel, { withAll = false, exclude = [] } = {}) {
+  return (withAll ? `<option value="">전체</option>` : '') +
+    flatTree().filter(({ u }) => !exclude.includes(u.id))
+      .map(({ u, depth }) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${'　'.repeat(depth)}${esc(u.name)}${u.leader ? ' · ' + esc(u.leader) : ''}</option>`).join('');
 }
 
 function txRows(list) {
@@ -486,92 +509,140 @@ function txRows(list) {
 
 function viewTx() {
   const s = stats();
-  const depts = [...state.departments, { id: '', name: '부서 미지정', manager: '' }]
-    .filter(d => !state.deptFilter || d.id === state.deptFilter);
-  const blocks = depts.map(d => {
-    const cards = state.cards.filter(c => (c.department_id || '') === d.id);
-    const adj = state.adj.filter(a => (a.department_id || '') === d.id);
-    if (d.id === '' && !cards.length && !adj.length) return '';
-    const st = s.by[d.id] || { used: 0, excl: 0, manual: 0 };
+  const show = state.filter ? new Set(subtreeIds(state.filter)) : null;
+  const units = [...flatTree().map(x => x.u), { id: '', name: '조직 미지정', leader: '', kind: '' }].filter(u => !show || show.has(u.id));
+  const blocks = units.map(u => {
+    const cards = state.cards.filter(c => (c.unit_id || '') === u.id);
+    const adj = state.adj.filter(a => (a.unit_id || '') === u.id);
+    if (!cards.length && !adj.length) return '';
+    const st = s.own[u.id] || { used: 0, excl: 0, manual: 0 };
     const body = cards.map(c => {
       const list = state.tx.filter(t => t.card_last4 === c.last4);
       return `<tr><td colspan="4" class="card-label">${esc(c.holder || '카드')} ${c.last4} · ${list.length}건</td></tr>${txRows(list)}`;
     }).join('');
     const adjList = adj.map(a => `<li><span>${esc(a.memo || '수기 차감')}</span><span class="amt">-${won(a.amount)}</span><button class="x" data-del-adj="${a.id}" aria-label="삭제">×</button></li>`).join('');
     return `
-    <article class="panel dept">
-      <div class="dept-head"><h2>${esc(d.name)}<span>${esc(d.manager)}</span></h2><div class="dept-sum">${won(s.team(st))}</div></div>
-      <div class="tbl-wrap"><table><tbody>${body || '<tr><td class="empty">등록된 카드가 없어요.</td></tr>'}</tbody></table></div>
+    <article class="panel" style="overflow:hidden">
+      <div class="unit-head"><h2>${esc(u.name)}<span>${esc(u.leader)}</span></h2><div class="unit-sum">${won(s.team(st))}</div></div>
+      <div class="tbl-wrap"><table><tbody>${body || '<tr><td class="empty">이 조직에 바로 연결된 카드가 없어요.</td></tr>'}</tbody></table></div>
       ${adjList ? `<div class="pad"><ul class="manual-list">${adjList}</ul></div>` : ''}
     </article>`;
   }).join('');
   return `
-  <div style="display:grid;gap:20px">
+  <div class="stack">
     <section class="panel pad">
       <h3>수기 차감 (마이너스)</h3>
       <form id="adj-form" class="form-row">
-        <div class="field"><label for="adj-dept">부서</label><select id="adj-dept">${deptOptions(state.deptFilter)}</select></div>
+        <div class="field"><label for="adj-unit">조직</label><select id="adj-unit">${unitOptions(state.filter)}</select></div>
         <div class="field"><label for="adj-memo">메모</label><input id="adj-memo" type="text"></div>
         <div class="field"><label for="adj-amt">금액 (원)</label><input id="adj-amt" class="money" type="number" min="1" step="1" required></div>
         <button class="btn-minus" type="submit">− 빼기</button>
       </form>
       <p class="note">한 건 중 일부 금액만 뺄 때 쓰세요. 건 전체는 아래 목록에서 "제외"를 누르면 돼요.</p>
     </section>
-    <div class="field" style="max-width:280px"><label for="dept-filter">보기</label><select id="dept-filter">${deptOptions(state.deptFilter, true)}</select></div>
-    ${blocks}
+    <div class="field" style="max-width:320px"><label for="unit-filter">보기</label><select id="unit-filter">${unitOptions(state.filter, { withAll: true })}</select></div>
+    ${blocks || '<p class="empty">표시할 카드가 없어요.</p>'}
   </div>`;
 }
 
-function viewSettings() {
-  const hq = budgetFor('hq');
-  const inherit = b => b && b.from !== state.month ? `<span class="note">${b.from}부터 같은 금액</span>` : '';
-  const deptRows = state.departments.map(d => {
-    const b = budgetFor(d.id);
-    return `<tr>
-      <td><input type="text" value="${esc(d.name)}" data-dept="${d.id}" data-col="name" aria-label="부서명"></td>
-      <td><input type="text" value="${esc(d.manager)}" data-dept="${d.id}" data-col="manager" aria-label="팀장"></td>
-      <td><input type="text" inputmode="numeric" class="money" value="${b ? b.amount.toLocaleString('ko-KR') : ''}" data-budget="${d.id}" aria-label="배정 한도">${inherit(b)}</td>
-      <td class="c"><button class="x" data-del-dept="${d.id}" aria-label="부서 삭제">×</button></td></tr>`;
+function viewLimits() {
+  const rows = flatTree().map(({ u, depth }) => {
+    const b = budgetFor(u.id) || { headcount: 0, per_person: 0, lump: 0, from: '' };
+    const lim = limitOf(b), kids = childrenOf(u.id).length, alloc = childAlloc(u.id);
+    const inherit = b.from && b.from !== state.month ? `<span class="note">${b.from} 값 이어짐</span>` : '';
+    return `<tr class="lv${depth}">
+      <td>${unitLabel(u)}${u.note ? `<span class="note">${esc(u.note)}</span>` : ''}</td>
+      <td>${esc(u.leader)}</td>
+      <td class="a"><input class="money num" type="text" inputmode="numeric" value="${b.headcount || ''}" data-b="${u.id}" data-col="headcount" aria-label="${esc(u.name)} 인원"></td>
+      <td class="a"><input class="money amt" type="text" inputmode="numeric" value="${b.per_person ? b.per_person.toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="per_person" aria-label="${esc(u.name)} 1인 금액"></td>
+      <td class="a"><input class="money amt" type="text" inputmode="numeric" value="${b.lump ? b.lump.toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="lump" aria-label="${esc(u.name)} 일괄 금액"></td>
+      <td class="a"><b>${lim ? won(lim) : '—'}</b>${inherit}</td>
+      <td class="a ${kids && alloc > lim ? 'neg' : ''}">${kids ? won(alloc) + (alloc > lim ? '<span class="note err">한도 초과 배정</span>' : `<span class="note">남음 ${won(lim - alloc)}</span>`) : ''}</td>
+      <td class="c"><span class="share"><button class="small" data-notice="${u.id}">문구 복사</button><button class="small" data-link="${u.id}">링크</button></span></td>
+    </tr>`;
   }).join('');
+  return `
+  <div class="stack">
+    <section class="panel pad">
+      <h3>${monthLabel(state.month)} 한도</h3>
+      <p class="note">한도 = 인원 × 1인 금액. 일괄 금액을 넣으면 일괄 금액이 한도가 돼요. 이번 달(${state.month})부터 적용되고, 바꾸기 전까지 다음 달에도 같은 값이 이어져요.</p>
+      <p class="note">"문구 복사"는 그 조직과 하위 배정 한도만 담은 안내 문구를, "링크"는 그 조직 한도만 보이는 페이지 주소를 복사해요. 사용액은 들어가지 않아요.</p>
+    </section>
+    <section class="panel">
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>조직</th><th>담당</th><th class="a">인원</th><th class="a">1인 금액</th><th class="a">일괄 금액</th><th class="a">한도</th><th class="a">하위 배정 합계</th><th class="c">팀장에게 보내기</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="8" class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</td></tr>'}</tbody>
+      </table></div>
+    </section>
+  </div>`;
+}
+
+function viewOrg() {
+  const unitRows = flatTree().map(({ u, depth }) => `<tr class="lv${depth}">
+      <td><input type="text" value="${esc(u.name)}" data-unit="${u.id}" data-col="name" aria-label="조직명"></td>
+      <td><select data-unit="${u.id}" data-col="kind" aria-label="구분">${['본부', '사업부', '팀', '직속'].map(k => `<option ${k === u.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></td>
+      <td><input type="text" value="${esc(u.leader)}" data-unit="${u.id}" data-col="leader" aria-label="담당"></td>
+      <td><select data-unit="${u.id}" data-col="parent_id" aria-label="상위 조직"><option value="">(최상위)</option>${unitOptions(u.parent_id || '', { exclude: subtreeIds(u.id) })}</select></td>
+      <td><input type="text" value="${esc(u.note)}" data-unit="${u.id}" data-col="note" aria-label="메모"></td>
+      <td class="c"><button class="x" data-del-unit="${u.id}" aria-label="조직 삭제">×</button></td></tr>`).join('');
   const cardRows = state.cards.map(c => `<tr>
-      <td class="d">${c.last4}</td>
+      <td><input class="money num" type="text" inputmode="numeric" maxlength="4" value="${c.last4}" data-card="${c.last4}" data-col="last4" aria-label="카드 끝 4자리"></td>
       <td><input type="text" value="${esc(c.holder)}" data-card="${c.last4}" data-col="holder" aria-label="사용자"></td>
-      <td><select data-card="${c.last4}" data-col="department_id" aria-label="부서"><option value="">미지정</option>${deptOptions(c.department_id || '')}</select></td>
+      <td><input type="text" value="${esc(c.company)}" data-card="${c.last4}" data-col="company" aria-label="법인"></td>
+      <td><select data-card="${c.last4}" data-col="unit_id" aria-label="조직"><option value="">미지정</option>${unitOptions(c.unit_id || '')}</select></td>
       <td class="c"><button class="x" data-del-card="${c.last4}" aria-label="카드 삭제">×</button></td></tr>`).join('');
   return `
-  <div class="settings">
+  <div class="stack">
     <section class="panel pad">
-      <h3>본부 · ${state.month} 한도</h3>
-      <div class="form-row">
-        <div class="field"><label for="hq-name">본부 이름</label><input id="hq-name" type="text" value="${esc(state.settings.hq_name || '')}"></div>
-        <div class="field"><label for="hq-budget">본부 통합 한도 (원)</label><input id="hq-budget" type="text" inputmode="numeric" class="money" value="${hq ? hq.amount.toLocaleString('ko-KR') : ''}" data-budget="hq"></div>
-      </div>
-      <p class="note">한도는 지금 보고 있는 달(${state.month})부터 적용되고, 바꾸기 전까지 다음 달에도 같은 금액이 이어져요. ${inherit(hq)}</p>
-      <h3>부서 · 팀장 · 배정 한도</h3>
+      <h3>조직</h3>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>부서</th><th>팀장</th><th class="a">배정 한도 (원)</th><th></th></tr></thead>
-        <tbody>${deptRows || '<tr><td colspan="4" class="empty">아직 부서가 없어요.</td></tr>'}</tbody>
+        <thead><tr><th>조직</th><th>구분</th><th>담당</th><th>상위 조직</th><th>메모</th><th></th></tr></thead>
+        <tbody>${unitRows || '<tr><td colspan="6" class="empty">아직 조직이 없어요.</td></tr>'}</tbody>
       </table></div>
-      <form id="dept-form" class="form-row">
-        <div class="field"><label for="new-dept">새 부서</label><input id="new-dept" type="text" required></div>
-        <div class="field"><label for="new-manager">팀장</label><input id="new-manager" type="text"></div>
-        <button type="submit">부서 추가</button>
+      <form id="unit-form" class="form-row">
+        <div class="field"><label for="new-unit">새 조직</label><input id="new-unit" type="text" required></div>
+        <div class="field"><label for="new-kind">구분</label><select id="new-kind"><option>팀</option><option>사업부</option><option>직속</option><option>본부</option></select></div>
+        <div class="field"><label for="new-leader">담당</label><input id="new-leader" type="text"></div>
+        <div class="field"><label for="new-parent">상위 조직</label><select id="new-parent"><option value="">(최상위)</option>${unitOptions(hqUnit()?.id || '')}</select></div>
+        <button type="submit">조직 추가</button>
       </form>
     </section>
     <section class="panel pad">
       <h3>카드</h3>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>끝 4자리</th><th>사용자</th><th>부서</th><th></th></tr></thead>
-        <tbody>${cardRows || '<tr><td colspan="4" class="empty">아직 카드가 없어요.</td></tr>'}</tbody>
+        <thead><tr><th>끝 4자리</th><th>사용자</th><th>법인</th><th>조직</th><th></th></tr></thead>
+        <tbody>${cardRows || '<tr><td colspan="5" class="empty">아직 카드가 없어요.</td></tr>'}</tbody>
       </table></div>
       <form id="card-form" class="form-row">
         <div class="field"><label for="new-card">끝 4자리</label><input id="new-card" type="text" inputmode="numeric" maxlength="4" required></div>
         <div class="field"><label for="new-holder">사용자</label><input id="new-holder" type="text"></div>
-        <div class="field"><label for="new-card-dept">부서</label><select id="new-card-dept"><option value="">미지정</option>${deptOptions('')}</select></div>
+        <div class="field"><label for="new-company">법인</label><input id="new-company" type="text"></div>
+        <div class="field"><label for="new-card-unit">조직</label><select id="new-card-unit"><option value="">미지정</option>${unitOptions('')}</select></div>
         <button type="submit">카드 추가</button>
       </form>
-      <p class="note">엑셀을 올리면 여기 등록된 카드 내역만 저장돼요. 카드의 부서를 바꾸면 지난 내역도 바뀐 부서로 집계돼요.</p>
+      <p class="note">엑셀을 올리면 여기 등록된 카드 내역만 저장돼요. 카드의 조직을 바꾸면 지난 내역도 바뀐 조직으로 집계돼요. 끝 4자리는 칸에서 바로 고칠 수 있어요.</p>
     </section>
+  </div>`;
+}
+
+// 한도 안내 화면(?view): 사용액 없이 한도만
+function viewNotice() {
+  const root = VIEW_UNIT ? unitById(VIEW_UNIT) : hqUnit();
+  if (!root) return '<div class="panel pad"><p class="empty">조직을 찾지 못했어요. 받은 링크가 맞는지 확인해 주세요.</p></div>';
+  const b = budgetFor(root.id);
+  const rows = flatTree(root.id).map(({ u, depth }) => {
+    const cb = budgetFor(u.id);
+    return `<tr class="lv${depth + 1}"><td>${unitLabel(u)}</td><td>${esc(u.leader)}</td><td class="a">${cb && cb.lump === 0 ? formula(cb) : cb ? '일괄' : '—'}</td><td class="a">${cb ? won(limitOf(cb)) : '—'}</td></tr>`;
+  }).join('');
+  return `
+  <div class="stack">
+    <section class="panel pad">
+      <div class="remain"><small>${esc(root.name)}${root.leader ? ` · ${esc(root.leader)}` : ''} · ${monthLabel(state.month)} 팀케어 한도</small><div class="big">${b ? won(limitOf(b)) : '—'}</div></div>
+      <p class="note">${b ? (b.lump > 0 ? '일괄 배정' : formula(b)) : `${monthLabel(state.month)} 한도가 아직 정해지지 않았어요.`}</p>
+    </section>
+    ${rows ? `<section class="panel"><div class="tbl-wrap"><table>
+      <thead><tr><th>하위 조직</th><th>담당</th><th class="a">계산</th><th class="a">배정 한도</th></tr></thead>
+      <tbody>${rows}</tbody></table></div></section>` : ''}
   </div>`;
 }
 
@@ -584,6 +655,8 @@ function armDelete(t) {   // 삭제는 두 번 눌러야 실행
 
 function onClick(e) {
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.notice) return copy(noticeText(t.dataset.notice), '안내 문구를 복사했어요. 메신저에 붙여넣으세요.');
+  if (t.dataset.link) return copy(viewLink(t.dataset.link), '한도 안내 링크를 복사했어요.');
   if (t.dataset.ex) return run(async () => {
     const x = state.tx.find(r => r.id === t.dataset.ex);
     await q(sb.from('transactions').update({ excluded: !x.excluded }).eq('id', x.id));
@@ -593,9 +666,8 @@ function onClick(e) {
     await q(sb.from('adjustments').delete().eq('id', t.dataset.delAdj));
     state.adj = state.adj.filter(a => a.id !== t.dataset.delAdj); render();
   });
-  if (t.dataset.delDept && armDelete(t)) return run(async () => {
-    await q(sb.from('budgets').delete().eq('scope', t.dataset.delDept));
-    await q(sb.from('departments').delete().eq('id', t.dataset.delDept));
+  if (t.dataset.delUnit && armDelete(t)) return run(async () => {
+    await q(sb.from('units').delete().eq('id', t.dataset.delUnit));   // 하위 조직 · 한도는 함께 삭제, 카드는 미지정으로
     await loadAll(); render();
   });
   if (t.dataset.delCard && armDelete(t)) return run(async () => {
@@ -606,26 +678,31 @@ function onClick(e) {
 
 function onChange(e) {
   const el = e.target;
-  if (el.id === 'dept-filter') { state.deptFilter = el.value; render(); return; }
-  if (el.id === 'hq-name') return run(async () => {
-    await q(sb.from('settings').upsert({ key: 'hq_name', value: el.value.trim() }, { onConflict: 'key' }));
-    state.settings.hq_name = el.value.trim(); render(); toast('저장했어요');
+  if (el.id === 'unit-filter') { state.filter = el.value; render(); return; }
+  if (el.dataset.b) return run(async () => {
+    const cur = budgetFor(el.dataset.b) || { headcount: 0, per_person: 0, lump: 0 };
+    const row = { month: state.month, unit_id: el.dataset.b, headcount: cur.headcount, per_person: cur.per_person, lump: cur.lump, [el.dataset.col]: num(el.value) };
+    await q(sb.from('budgets').upsert(row, { onConflict: 'month,unit_id' }));
+    state.budgets = state.budgets.filter(b => !(b.month === row.month && b.unit_id === row.unit_id)).concat(row);
+    render(); toast(`${state.month} 한도를 저장했어요`);
   });
-  if (el.dataset.budget) return run(async () => {
-    const row = { month: state.month, scope: el.dataset.budget, amount: num(el.value) };
-    await q(sb.from('budgets').upsert(row, { onConflict: 'month,scope' }));
-    state.budgets = state.budgets.filter(b => !(b.month === row.month && b.scope === row.scope)).concat(row);
-    render(); toast(`${state.month}부터 한도를 저장했어요`);
-  });
-  if (el.dataset.dept) return run(async () => {
-    const v = el.value.trim();
-    await q(sb.from('departments').update({ [el.dataset.col]: v }).eq('id', el.dataset.dept));
-    state.departments.find(d => d.id === el.dataset.dept)[el.dataset.col] = v; toast('저장했어요');
+  if (el.dataset.unit) return run(async () => {
+    const v = el.dataset.col === 'parent_id' ? (el.value || null) : el.value.trim();
+    await q(sb.from('units').update({ [el.dataset.col]: v }).eq('id', el.dataset.unit));
+    unitById(el.dataset.unit)[el.dataset.col] = v;
+    if (el.dataset.col === 'parent_id' || el.dataset.col === 'kind') render();
+    toast('저장했어요');
   });
   if (el.dataset.card) return run(async () => {
-    const v = el.dataset.col === 'department_id' ? (el.value || null) : el.value.trim();
-    await q(sb.from('cards').update({ [el.dataset.col]: v }).eq('last4', el.dataset.card));
-    state.cards.find(c => c.last4 === el.dataset.card)[el.dataset.col] = v; toast('저장했어요');
+    const col = el.dataset.col;
+    let v = col === 'unit_id' ? (el.value || null) : el.value.trim();
+    if (col === 'last4') {
+      if (!/^\d{4}$/.test(v)) { toast('카드 끝 4자리 숫자를 넣어주세요'); el.value = el.dataset.card; return; }
+      if (v !== el.dataset.card && state.cards.some(c => c.last4 === v)) { toast(`${v} 카드는 이미 있어요`); el.value = el.dataset.card; return; }
+    }
+    await q(sb.from('cards').update({ [col]: v }).eq('last4', el.dataset.card));
+    if (col === 'last4') { await loadAll(); render(); } else state.cards.find(c => c.last4 === el.dataset.card)[col] = v;
+    toast('저장했어요');
   });
 }
 
@@ -634,17 +711,18 @@ function onSubmit(e) {
   const f = e.target;
   if (f.id === 'adj-form') return run(async () => {
     const amount = num($('#adj-amt').value); if (amount <= 0) return;
-    const [row] = await q(sb.from('adjustments').insert({ month: state.month, department_id: $('#adj-dept').value || null, memo: $('#adj-memo').value.trim(), amount }).select());
+    const [row] = await q(sb.from('adjustments').insert({ month: state.month, unit_id: $('#adj-unit').value || null, memo: $('#adj-memo').value.trim(), amount }).select());
     state.adj.push(row); render();
   });
-  if (f.id === 'dept-form') return run(async () => {
-    await q(sb.from('departments').insert({ name: $('#new-dept').value.trim(), manager: $('#new-manager').value.trim(), sort: state.departments.length + 1 }));
+  if (f.id === 'unit-form') return run(async () => {
+    const parent = $('#new-parent').value || null;
+    await q(sb.from('units').insert({ name: $('#new-unit').value.trim(), kind: $('#new-kind').value, leader: $('#new-leader').value.trim(), parent_id: parent, sort: childrenOf(parent).length + 1 }));
     await loadAll(); render();
   });
   if (f.id === 'card-form') return run(async () => {
     const l4 = $('#new-card').value.trim();
     if (!/^\d{4}$/.test(l4)) { toast('카드 끝 4자리 숫자를 넣어주세요'); return; }
-    await q(sb.from('cards').upsert({ last4: l4, holder: $('#new-holder').value.trim(), department_id: $('#new-card-dept').value || null }, { onConflict: 'last4' }));
+    await q(sb.from('cards').upsert({ last4: l4, holder: $('#new-holder').value.trim(), company: $('#new-company').value.trim(), unit_id: $('#new-card-unit').value || null }, { onConflict: 'last4' }));
     await loadAll(); render();
   });
 }
