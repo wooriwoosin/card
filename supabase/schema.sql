@@ -107,7 +107,7 @@ begin
 
   insert into units (parent_id, name, kind, sort) values (hq, '우신영업사업부', '사업부', 5) returning id into ws;
   insert into units (parent_id, name, leader, kind, sort) values (ws, '우신1팀', '김석환', '팀', 1) returning id into t_ws1;
-  insert into units (parent_id, name, kind, sort) values (ws, '우신2팀', '팀', 2) returning id into t_ws2;
+  insert into units (parent_id, name, leader, kind, sort) values (ws, '우신2팀', '김규림', '팀', 2) returning id into t_ws2;
 
   insert into units (parent_id, name, leader, kind, sort) values (hq, '우성영업사업부', '김지훈', '사업부', 6) returning id into wsg;
   insert into units (parent_id, name, leader, kind, sort) values (wsg, '우성1팀', '이상아', '팀', 1) returning id into t_wsg1;
@@ -116,7 +116,7 @@ begin
     ('8341', '김민정', '우신', hq), ('5349', '김민정', '우신', hq), ('4368', '김민정', '', hq),
     ('2959', '김해성', '우신', hq), ('1111', '김한아 (임시 번호)', '', hq_direct),
     ('9640', '이동휘', '', t_mkt), ('7425', '최시형', '', t_sh), ('5536', '조광연', '', t_ca), ('2903', '이지은', '', t_sup),
-    ('6116', '김담민', '웨이브넷', dist_direct), ('1645', '규림', '', dist), ('0273', '조은영', '웨이브넷', t_dist1),
+    ('6116', '김담민', '웨이브넷', dist_direct), ('1645', '김규림', '', t_ws2), ('0273', '조은영', '웨이브넷', t_dist1),
     ('6717', '김지훈', '', mob), ('4305', '김석환', '', t_ws1),
     ('3427', '김지훈', '', wsg), ('0000', '이상아 (임시 번호)', '', t_wsg1)
   on conflict (last4) do nothing;
