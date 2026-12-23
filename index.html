@@ -224,9 +224,17 @@ function budgetFor(unitId, month = state.month) {
   const r = rows[0];
   return { headcount: Number(r.headcount), per_person: Number(r.per_person), lump: Number(r.lump), from: r.month };
 }
-const limitOf = b => (b ? (b.lump > 0 ? b.lump : b.headcount * b.per_person) : 0);
-const limitFor = id => limitOf(budgetFor(id));
-const formula = b => (!b ? '미입력' : b.lump > 0 ? `일괄 ${won(b.lump)}` : `${b.headcount}명 × ${won(b.per_person)}`);
+// headcount 는 그 조직에 바로 속한 인원(직속 인원). 총 인원 = 직속 인원 + 하위 조직 총 인원
+// '직속' 묶음(김한아 · 김담민 등)의 인원은 이미 위 조직 직속 인원에 들어 있으므로 다시 더하지 않음
+const ownCount = id => budgetFor(id)?.headcount || 0;
+const totalCount = id => ownCount(id) + childrenOf(id).filter(c => c.kind !== '직속').reduce((n, c) => n + totalCount(c.id), 0);
+const isLump = id => (budgetFor(id)?.lump || 0) > 0;
+function limitFor(id) {
+  const b = budgetFor(id);
+  if (!b) return 0;
+  return b.lump > 0 ? b.lump : totalCount(id) * b.per_person;
+}
+const formula = id => { const b = budgetFor(id); return !b ? '미입력' : b.lump > 0 ? `일괄 ${won(b.lump)}` : `${totalCount(id)}명 × ${won(b.per_person)}`; };
 const childAlloc = id => childrenOf(id).reduce((n, c) => n + limitFor(c.id), 0);
 
 // ---------- 엑셀 읽기 ----------
@@ -372,15 +380,13 @@ function level(limit, used) {
 // ---------- 팀장 안내 문구 ----------
 function noticeText(unitId) {
   const u = unitById(unitId), hq = hqUnit();
-  const b = budgetFor(unitId);
   const lines = [`[${hq ? hq.name : ''} 팀케어 한도 안내 · ${monthLabel(state.month)}]`, '',
-    `${u.name}${u.leader ? ` (${u.leader})` : ''}`, `한도 ${won(limitOf(b))}${b && b.lump === 0 ? ` = ${formula(b)}` : b ? ' (일괄)' : ''}`];
+    `${u.name}${u.leader ? ` (${u.leader})` : ''}`, `한도 ${won(limitFor(unitId))}${isLump(unitId) ? ' (일괄)' : ` = ${formula(unitId)}`}`];
   const kids = flatTree(unitId);
   if (kids.length) {
     lines.push('', '배정 내역');
     kids.forEach(({ u: c, depth }) => {
-      const cb = budgetFor(c.id);
-      lines.push(`${'  '.repeat(depth)}- ${c.name}${c.leader ? ` (${c.leader})` : ''}: ${won(limitOf(cb))}${cb && cb.lump === 0 ? ` (${formula(cb)})` : ''}`);
+      lines.push(`${'  '.repeat(depth)}- ${c.name}${c.leader ? ` (${c.leader})` : ''}: ${won(limitFor(c.id))}${isLump(c.id) ? ' (일괄)' : ` (${formula(c.id)})`}`);
     });
   }
   return lines.join('\n');
@@ -548,12 +554,13 @@ function viewTx() {
 function viewLimits() {
   const rows = flatTree().map(({ u, depth }) => {
     const b = budgetFor(u.id) || { headcount: 0, per_person: 0, lump: 0, from: '' };
-    const lim = limitOf(b), kids = childrenOf(u.id).length, alloc = childAlloc(u.id);
+    const lim = limitFor(u.id), kids = childrenOf(u.id).length, alloc = childAlloc(u.id);
     const inherit = b.from && b.from !== state.month ? `<span class="note">${b.from} 값 이어짐</span>` : '';
     return `<tr class="lv${depth}">
       <td>${unitLabel(u)}${u.note ? `<span class="note">${esc(u.note)}</span>` : ''}</td>
       <td>${esc(u.leader)}</td>
-      <td class="a"><input class="money num" type="text" inputmode="numeric" value="${b.headcount || ''}" data-b="${u.id}" data-col="headcount" aria-label="${esc(u.name)} 인원"></td>
+      <td class="a"><input class="money num" type="text" inputmode="numeric" value="${b.headcount || ''}" data-b="${u.id}" data-col="headcount" aria-label="${esc(u.name)} 직속 인원"></td>
+      <td class="a">${u.kind === '직속' ? '<span class="note">위 조직에 포함</span>' : totalCount(u.id) + '명'}</td>
       <td class="a"><input class="money amt" type="text" inputmode="numeric" value="${b.per_person ? b.per_person.toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="per_person" aria-label="${esc(u.name)} 1인 금액"></td>
       <td class="a"><input class="money amt" type="text" inputmode="numeric" value="${b.lump ? b.lump.toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="lump" aria-label="${esc(u.name)} 일괄 금액"></td>
       <td class="a"><b>${lim ? won(lim) : '—'}</b>${inherit}</td>
@@ -565,13 +572,15 @@ function viewLimits() {
   <div class="stack">
     <section class="panel pad">
       <h3>${monthLabel(state.month)} 한도</h3>
-      <p class="note">한도 = 인원 × 1인 금액. 일괄 금액을 넣으면 일괄 금액이 한도가 돼요. 이번 달(${state.month})부터 적용되고, 바꾸기 전까지 다음 달에도 같은 값이 이어져요.</p>
+      <p class="note"><b>직속 인원</b>에는 그 조직에 바로 속한 사람 수만 넣으세요(하위 팀 인원은 빼고). 예: 사업운영본부 6, 유통사업부 3. <b>총 인원</b>은 하위 팀 인원까지 더해서 자동으로 계산돼요.</p>
+      <p class="note">한도 = 총 인원 × 1인 금액(본부 · 사업부 6만원, 팀 3만원). 팀원 수까지 모두 넣으면 본부 통합 한도는 전체 인원 × 6만원이 돼요. "직속" 묶음은 일괄 금액만 정하고, 인원은 위 조직 직속 인원에 이미 들어 있어 다시 더하지 않아요.</p>
+      <p class="note">이번 달(${state.month})부터 적용되고, 바꾸기 전까지 다음 달에도 같은 값이 이어져요.</p>
       <p class="note">"문구 복사"는 그 조직과 하위 배정 한도만 담은 안내 문구를, "링크"는 그 조직 한도만 보이는 페이지 주소를 복사해요. 사용액은 들어가지 않아요.</p>
     </section>
     <section class="panel">
       <div class="tbl-wrap"><table>
-        <thead><tr><th>조직</th><th>담당</th><th class="a">인원</th><th class="a">1인 금액</th><th class="a">일괄 금액</th><th class="a">한도</th><th class="a">하위 배정 합계</th><th class="c">팀장에게 보내기</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="8" class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</td></tr>'}</tbody>
+        <thead><tr><th>조직</th><th>담당</th><th class="a">직속 인원</th><th class="a">총 인원</th><th class="a">1인 금액</th><th class="a">일괄 금액</th><th class="a">한도</th><th class="a">하위 배정 합계</th><th class="c">팀장에게 보내기</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="9" class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</td></tr>'}</tbody>
       </table></div>
     </section>
   </div>`;
@@ -631,14 +640,14 @@ function viewNotice() {
   if (!root) return '<div class="panel pad"><p class="empty">조직을 찾지 못했어요. 받은 링크가 맞는지 확인해 주세요.</p></div>';
   const b = budgetFor(root.id);
   const rows = flatTree(root.id).map(({ u, depth }) => {
-    const cb = budgetFor(u.id);
-    return `<tr class="lv${depth + 1}"><td>${unitLabel(u)}</td><td>${esc(u.leader)}</td><td class="a">${cb && cb.lump === 0 ? formula(cb) : cb ? '일괄' : '—'}</td><td class="a">${cb ? won(limitOf(cb)) : '—'}</td></tr>`;
+    const has = !!budgetFor(u.id);
+    return `<tr class="lv${depth + 1}"><td>${unitLabel(u)}</td><td>${esc(u.leader)}</td><td class="a">${!has ? '—' : isLump(u.id) ? '일괄' : formula(u.id)}</td><td class="a">${has ? won(limitFor(u.id)) : '—'}</td></tr>`;
   }).join('');
   return `
   <div class="stack">
     <section class="panel pad">
-      <div class="remain"><small>${esc(root.name)}${root.leader ? ` · ${esc(root.leader)}` : ''} · ${monthLabel(state.month)} 팀케어 한도</small><div class="big">${b ? won(limitOf(b)) : '—'}</div></div>
-      <p class="note">${b ? (b.lump > 0 ? '일괄 배정' : formula(b)) : `${monthLabel(state.month)} 한도가 아직 정해지지 않았어요.`}</p>
+      <div class="remain"><small>${esc(root.name)}${root.leader ? ` · ${esc(root.leader)}` : ''} · ${monthLabel(state.month)} 팀케어 한도</small><div class="big">${b ? won(limitFor(root.id)) : '—'}</div></div>
+      <p class="note">${b ? (b.lump > 0 ? '일괄 배정' : formula(root.id)) : `${monthLabel(state.month)} 한도가 아직 정해지지 않았어요.`}</p>
     </section>
     ${rows ? `<section class="panel"><div class="tbl-wrap"><table>
       <thead><tr><th>하위 조직</th><th>담당</th><th class="a">계산</th><th class="a">배정 한도</th></tr></thead>
