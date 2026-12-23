@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>민정 팀케어카드 한도체크</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
 <style>
-/* 레이아웃: 설정 바(한도 + 엑셀 2개) → 유통사업부 합계 요약 → 수기 차감 → 카드별 승인내역 */
+/* 레이아웃: 상단(본부명 · 월 이동 · 로그아웃) → 업로드 바 → 탭(현황 / 승인내역 / 설정) */
 :root {
   --bg: #f3f5f7;
   --surface: #ffffff;
@@ -24,57 +25,64 @@
   --minus-soft: #f3e8f7;
   --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root {
     --bg: #11171d; --surface: #19212a; --fg: #e6ecf1; --muted: #93a2b0; --line: #2b3640;
     --accent: #6cb1e0; --ok: #4cc38a; --warn: #e3a440; --bad: #ef6f61;
     --minus: #c99be0; --minus-soft: #33243d; color-scheme: dark;
   }
 }
-:root[data-theme="dark"] {
-  --bg: #11171d; --surface: #19212a; --fg: #e6ecf1; --muted: #93a2b0; --line: #2b3640;
-  --accent: #6cb1e0; --ok: #4cc38a; --warn: #e3a440; --bad: #ef6f61;
-  --minus: #c99be0; --minus-soft: #33243d; color-scheme: dark;
-}
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 24px 48px;
 }
 .wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 20px; }
-h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
-.period { color: var(--muted); font-size: .9rem; min-height: 1.4em; }
-.period b { color: var(--fg); font-weight: 500; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+h1 small { display: block; font-size: .85rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .85rem; color: var(--muted); }
+.monthnav { display: inline-flex; align-items: center; gap: 4px; }
+.monthnav b { font-family: var(--font-num); font-size: 1.05rem; color: var(--fg); padding: 0 6px; }
 
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
-.bar { padding: 16px; display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: start; }
+.pad { padding: 16px 18px; display: grid; gap: 12px; }
+.narrow { max-width: 420px; margin: 40px auto 0; width: 100%; }
 .field { display: grid; gap: 4px; }
 .field > label, .field > span { font-size: .75rem; color: var(--muted); letter-spacing: .04em; font-weight: 500; }
-input[type="text"], input[type="number"], select {
-  font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; width: 100%;
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], select {
+  font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; width: 100%; min-width: 0;
 }
+.money { font-family: var(--font-num); text-align: right; }
 input:focus-visible, button:focus-visible, select:focus-visible, .upload:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.limit-input { font-family: var(--font-num); text-align: right; width: 200px; }
-.slot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.upload { position: relative; display: inline-flex; align-items: center; cursor: pointer; background: var(--accent); color: var(--surface); font-weight: 700; border-radius: 6px; padding: 7px 14px; white-space: nowrap; }
-.upload.loaded { background: var(--surface); color: var(--accent); border: 1px solid var(--accent); padding: 6px 13px; }
-.upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.flist { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.flist li { display: inline-flex; align-items: center; gap: 2px; font-size: .82rem; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 99px; padding: 2px 2px 2px 10px; overflow-wrap: anywhere; }
-.flist b { color: var(--fg); font-weight: 500; margin-right: 4px; }
-.bar.drag { outline: 2px dashed var(--accent); outline-offset: -6px; }
-.hint { font-size: .8rem; color: var(--muted); flex-basis: 100%; margin: 0; }
+button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 6px 12px; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 700; }
+.btn-minus { background: var(--minus); border-color: var(--minus); color: var(--surface); font-weight: 700; }
+.x { border: 0; background: transparent; color: var(--muted); padding: 2px 8px; }
+.empty { color: var(--muted); font-size: .88rem; margin: 0; }
 .err { color: var(--bad); font-weight: 500; }
+.note { font-size: .8rem; color: var(--muted); margin: 0; }
 
-.summary { padding: 18px; display: grid; gap: 14px; }
-.sum-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; }
+.bar { padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.bar.drag { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.upload { position: relative; display: inline-flex; align-items: center; cursor: pointer; background: var(--accent); color: var(--surface); font-weight: 700; border-radius: 6px; padding: 7px 14px; white-space: nowrap; }
+.upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#hint { font-size: .85rem; color: var(--muted); flex: 1 1 260px; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-weight: 700; padding: 8px 14px; white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+
 .remain { display: grid; gap: 2px; }
 .remain small { color: var(--muted); font-size: .8rem; }
 .remain .big { font-family: var(--font-num); font-size: 2.2rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .remain .big.neg { color: var(--bad); }
-.state { font-size: .78rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; }
+.sum-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; }
+.state { font-size: .75rem; font-weight: 700; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
 .state.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .state.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .state.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
@@ -82,41 +90,21 @@ input:focus-visible, button:focus-visible, select:focus-visible, .upload:focus-w
 .meter { height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .3s; }
 .meter i.warn { background: var(--warn); } .meter i.bad { background: var(--bad); }
-.sum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 32px; }
-.calc { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; font-size: .88rem; margin: 0; align-content: start; }
+.calc { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; font-size: .88rem; margin: 0; max-width: 520px; }
 .calc dt { color: var(--muted); }
 .calc dd { margin: 0; text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .calc .minus { color: var(--minus); }
 .calc .total { border-top: 1px solid var(--line); padding-top: 4px; font-weight: 700; color: var(--fg); }
 
-.section { padding: 14px 18px; display: grid; gap: 10px; }
-.section h3, .card-head h2 { margin: 0; font-size: .82rem; color: var(--muted); letter-spacing: .04em; font-weight: 700; }
-.manual-form { display: grid; grid-template-columns: 1fr 140px auto; gap: 8px; }
-.manual-form input[type="number"] { font-family: var(--font-num); text-align: right; }
-button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 6px 12px; }
-.btn-minus { background: var(--minus); border-color: var(--minus); color: var(--surface); font-weight: 700; }
-.manual-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.manual-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: .88rem; background: var(--minus-soft); border-radius: 6px; padding: 5px 6px 5px 10px; }
-.manual-list .amt { font-family: var(--font-num); color: var(--minus); }
-.x { border: 0; background: transparent; color: var(--muted); padding: 2px 8px; }
-.empty { color: var(--muted); font-size: .88rem; margin: 0; }
-.start { padding: 40px 18px; text-align: center; }
-
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 20px; align-items: start; }
-.card { overflow: hidden; }
-.card-head { padding: 14px 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); }
-.card-head h2 { font-size: 1rem; color: var(--fg); letter-spacing: 0; }
-.card-no { font-family: var(--font-num); color: var(--muted); letter-spacing: .06em; font-weight: 500; margin-left: 6px; }
-.card-sum { font-family: var(--font-num); font-weight: 600; font-variant-numeric: tabular-nums; }
-.card-sum small { display: block; text-align: right; font-family: var(--font-body); font-weight: 400; color: var(--minus); font-size: .75rem; }
-.tx-wrap { overflow-x: auto; }
+.tbl-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+th { text-align: left; font-size: .72rem; color: var(--muted); font-weight: 700; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 tr:last-child td { border-bottom: 0; }
+th.a, td.a { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.d { font-family: var(--font-num); color: var(--muted); white-space: nowrap; font-size: .8rem; }
-td.m { min-width: 140px; }
-td.a { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.c { text-align: center; white-space: nowrap; }
+td.a.neg { color: var(--bad); }
 .tag { font-size: .68rem; padding: 0 6px; border-radius: 4px; margin-left: 4px; white-space: nowrap; }
 .tag.pend { color: var(--warn); border: 1px solid currentColor; }
 .tag.cancel { color: var(--muted); border: 1px solid currentColor; }
@@ -126,80 +114,90 @@ tr.excluded { background: var(--minus-soft); }
 tr.excluded td.a { color: var(--minus); text-decoration: line-through; }
 .toggle { font-size: .78rem; padding: 3px 10px; white-space: nowrap; }
 tr.excluded .toggle { background: var(--minus); border-color: var(--minus); color: var(--surface); }
-@media (max-width: 520px) {
-  .manual-form { grid-template-columns: 1fr 110px; }
-  .manual-form button { grid-column: 1 / -1; }
-  .limit-input { width: 100%; }
-  .field { flex-basis: 100%; }
-}
+
+.dept { overflow: hidden; }
+.dept-head { padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); }
+.dept-head h2 { margin: 0; font-size: 1rem; }
+.dept-head h2 span { color: var(--muted); font-weight: 500; font-size: .88rem; margin-left: 6px; }
+.dept-sum { font-family: var(--font-num); font-weight: 600; }
+.card-label { background: var(--bg); font-size: .78rem; font-weight: 700; color: var(--muted); }
+.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; align-items: end; }
+.manual-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.manual-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: .88rem; background: var(--minus-soft); border-radius: 6px; padding: 5px 6px 5px 10px; }
+.manual-list .amt { font-family: var(--font-num); color: var(--minus); }
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; align-items: start; }
+.settings h3, .pad h3 { margin: 0; font-size: .9rem; }
+td input, td select { padding: 5px 8px; }
+td .note { display: block; }
+
+#toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: .88rem; max-width: calc(100% - 32px); z-index: 10; }
 @media (prefers-reduced-motion: reduce) { .meter i { transition: none; } }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>민정 팀케어카드 한도체크</h1>
-    <div class="period" id="period"></div>
-  </header>
-
-  <div class="panel bar">
-    <div class="field">
-      <label for="limit">유통사업부 팀케어 한도 (원)</label>
-      <input class="limit-input" id="limit" type="text" inputmode="numeric" autocomplete="off">
-    </div>
-    <div class="field">
-      <span>카드사 엑셀 (여러 개 한꺼번에 선택 가능)</span>
-      <div class="slot"><label class="upload" id="up" for="files">파일 선택<input id="files" type="file" accept=".xls,.xlsx,.csv" multiple></label><ul class="flist" id="flist"></ul></div>
-    </div>
-    <p class="hint" id="hint">카드사 승인내역 엑셀을 여러 개 한꺼번에 선택하거나 이 칸에 끌어다 놓으면 유통사업부 카드 5장(8341 · 5152 · 규림 1645 · 담민 6116 · 은영 0273) 내역만 골라 한도 하나로 합산해요. 파일은 이 브라우저 안에서만 읽고 어디에도 저장하지 않아요.</p>
-  </div>
-
-  <div id="main"></div>
-</div>
+<div class="wrap" id="root"></div>
+<div id="toast" hidden></div>
 
 <script>
-// 유통사업부 한도에 포함되는 카드 (끝 4자리)
-const CARDS = [
-  { no: '8341', name: '법인카드' },
-  { no: '5152', name: '법인카드' },
-  { no: '1645', name: '규림' },
-  { no: '6116', name: '담민' },
-  { no: '0273', name: '은영' }
-];
-const CARD_NOS = CARDS.map(c => c.no);
-
+const $ = s => document.querySelector(s);
 const won = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n)).toLocaleString('ko-KR') + '원';
 const minusWon = n => n ? '-' + won(n) : '0원';
 const num = s => Number(String(s).replace(/[^\d.-]/g, '')) || 0;
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pad2 = n => String(n).padStart(2, '0');
+const thisMonth = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1); };
+const shiftMonth = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; while (mo < 1) { mo += 12; y--; } while (mo > 12) { mo -= 12; y++; } return y + '-' + pad2(mo); };
 
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), 3500);
+}
+
+// ---------- Supabase 연결 ----------
+function loadConfig() {
+  const c = window.TEAMCARE_CONFIG || {};
+  let url = c.supabaseUrl, key = c.supabaseAnonKey;
+  if (!url || !key) { try { const s = JSON.parse(localStorage.getItem('tc.config') || '{}'); url = url || s.url; key = key || s.key; } catch {} }
+  return url && key ? { url, key } : null;
+}
+let sb = null;
+async function q(p) { const { data, error } = await p; if (error) throw error; return data; }
+async function run(fn) { try { await fn(); } catch (e) { console.error(e); toast('저장하지 못했어요: ' + (e.message || e)); } }
+
+// ---------- 상태 ----------
 const state = {
-  limit: 0,
-  files: [],                 // { name, period, tx }
-  excluded: new Set(),
-  manual: []
+  session: null, month: thisMonth(), tab: 'overview', deptFilter: '',
+  settings: {}, departments: [], cards: [], budgets: [], tx: [], adj: []
 };
 
-function last4(cell) {
-  const d = String(cell).replace(/\D/g, '');
-  return d.length >= 4 ? d.slice(-4) : '';
+async function loadAll() {
+  const [settings, departments, cards, budgets] = await Promise.all([
+    q(sb.from('settings').select('*')),
+    q(sb.from('departments').select('*').order('sort').order('created_at')),
+    q(sb.from('cards').select('*').order('last4')),
+    q(sb.from('budgets').select('*'))
+  ]);
+  state.settings = Object.fromEntries(settings.map(r => [r.key, r.value]));
+  Object.assign(state, { departments, cards, budgets });
+  await loadMonth();
+}
+async function loadMonth() {
+  const [tx, adj] = await Promise.all([
+    q(sb.from('transactions').select('*').eq('month', state.month).order('used_at', { ascending: false })),
+    q(sb.from('adjustments').select('*').eq('month', state.month).order('created_at'))
+  ]);
+  Object.assign(state, { tx, adj });
 }
 
-function makeTx(date, card, merchant, rawAmt, status, approval) {
-  const s = String(rawAmt);
-  const m = s.match(/\(\s*-\s*([\d,]+)\s*\)/);        // "29,000 \n (-29,000)" = 승인 후 취소
-  const amount = num(s.split(/\n|\(/)[0]);
-  const cancelAmt = m ? num(m[1]) : 0;
-  const statusCancel = /취소/.test(status) && !/미취소/.test(status);
-  const net = statusCancel && amount > 0 ? 0 : amount - cancelAmt;
-  return {
-    date, card, merchant, amount, net, status,
-    cancelled: statusCancel || amount < 0 || (cancelAmt > 0 && cancelAmt >= amount),
-    id: card + '|' + (approval || date) + '|' + amount
-  };
+// 해당 월 한도: 그 달 값이 없으면 가장 최근 이전 달 값을 이어서 씀
+function budgetFor(scope, month = state.month) {
+  const rows = state.budgets.filter(b => b.scope === scope && b.month <= month).sort((a, b) => b.month.localeCompare(a.month));
+  return rows.length ? { amount: Number(rows[0].amount), from: rows[0].month } : null;
 }
 
-// 카드사마다 엑셀 양식이 달라도 헤더 이름으로 열을 찾음
+// ---------- 엑셀 읽기 ----------
+function last4(cell) { const d = String(cell).replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : ''; }
+
 function findHeader(cells) {
   const find = (...res) => { for (const re of res) { const i = cells.findIndex(c => re.test(c)); if (i >= 0) return i; } return -1; };
   const card = find(/^이용카드/, /카드번호/, /^카드$/, /이용카드/);
@@ -214,193 +212,450 @@ function findHeader(cells) {
   };
 }
 
-function parseSheet(rows) {
-  let hdr = null, period = '';
+// "10.24 02:10" 처럼 연도가 없으면 조회기간 시작 연도로 채움(12월→1월로 넘어가면 +1)
+function toDate(raw, periodStart) {
+  const s = String(raw);
+  const time = (s.match(/(\d{1,2}):(\d{2})/) || []).slice(1).map(pad2).join(':');
+  let y, m, d;
+  const full = s.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
+  if (full) { [y, m, d] = full.slice(1).map(Number); }
+  else {
+    const md = s.match(/(\d{1,2})[.\-/](\d{1,2})/);
+    if (!md) return null;
+    [m, d] = md.slice(1).map(Number);
+    y = periodStart ? periodStart.y + (m < periodStart.m ? 1 : 0) : new Date().getFullYear();
+  }
+  return { month: y + '-' + pad2(m), at: `${y}-${pad2(m)}-${pad2(d)}${time ? ' ' + time : ''}` };
+}
+
+function makeTx(cells, raw, hdr, periodStart, fileName) {
+  const pick = i => (i >= 0 ? cells[i] : '');
+  const card = last4(cells[hdr.card]);
+  const when = toDate(pick(hdr.date), periodStart);
+  if (!when) return null;
+  const s = String(raw[hdr.amt]);
+  const m = s.match(/\(\s*-\s*([\d,]+)\s*\)/);         // "29,000 \n (-29,000)" = 승인 후 취소
+  const amount = num(s.split(/\n|\(/)[0]);
+  const cancelAmt = m ? num(m[1]) : 0;
+  const status = pick(hdr.status);
+  const statusCancel = /취소/.test(status) && !/미취소/.test(status);
+  const net = statusCancel && amount > 0 ? 0 : amount - cancelAmt;
+  return {
+    id: card + '|' + (pick(hdr.appr) || when.at) + '|' + amount,
+    month: when.month, used_at: when.at, card_last4: card, merchant: pick(hdr.merch),
+    amount, net, status, source_file: fileName,
+    cancelled: statusCancel || amount < 0 || (cancelAmt > 0 && cancelAmt >= amount)
+  };
+}
+
+function parseRows(rows, fileName, myCards) {
+  let hdr = null, periodStart = null, skipped = 0;
   const tx = [];
   for (const r of rows) {
     const cells = r.map(c => (c == null ? '' : String(c).trim()));
-    if (!period) { const p = cells.find(c => /\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}\s*~\s*\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}/.test(c)); if (p) period = p; }
+    if (!periodStart) {
+      const p = cells.map(c => c.match(/(\d{4})[.\-/](\d{1,2})[.\-/]\d{1,2}\s*~/)).find(Boolean);
+      if (p) periodStart = { y: +p[1], m: +p[2] };
+    }
     const h = findHeader(cells);
-    if (h && !CARD_NOS.includes(last4(cells[h.card]))) { hdr = h; continue; }   // 페이지마다 반복되는 헤더행 포함
+    if (h && !last4(cells[h.card])) { hdr = h; continue; }   // 페이지마다 반복되는 헤더행 포함
     if (!hdr) continue;
     const card = last4(cells[hdr.card]);
-    if (!CARD_NOS.includes(card)) continue;
-    const pick = i => (i >= 0 ? cells[i] : '');
-    tx.push(makeTx(pick(hdr.date), card, pick(hdr.merch), r[hdr.amt], pick(hdr.status), pick(hdr.appr)));
+    if (!card) continue;
+    if (!myCards.has(card)) { skipped++; continue; }
+    const t = makeTx(cells, r, hdr, periodStart, fileName);
+    if (t) tx.push(t);
   }
-  return { period, tx };
+  return { tx, skipped, found: !!hdr };
 }
 
-function loadFile(file) {
-  const hint = document.getElementById('hint');
-  const reader = new FileReader();
-  reader.onload = e => {
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        resolve(wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' })));
+      } catch (err) { reject(err); }
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function uploadFiles(files) {
+  const hint = $('#hint');
+  if (!state.cards.length) { hint.innerHTML = '<span class="err">먼저 설정 탭에서 카드를 등록해 주세요.</span>'; return; }
+  const myCards = new Set(state.cards.map(c => c.last4));
+  const msgs = [], byId = new Map();
+  let skipped = 0;
+  hint.textContent = '읽는 중…';
+  for (const f of files) {
     try {
-      const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
-      let period = '', tx = [];
-      for (const name of wb.SheetNames) {
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
-        const res = parseSheet(rows);
-        period = period || res.period; tx = tx.concat(res.tx);
+      let got = 0, found = false;
+      for (const rows of await readFile(f)) {
+        const r = parseRows(rows, f.name, myCards);
+        r.tx.forEach(t => byId.set(t.id, t)); got += r.tx.length; skipped += r.skipped; found = found || r.found;
       }
-      if (!tx.length) {
-        hint.innerHTML += `<span class="err">${esc(file.name)}에서 유통사업부 카드 승인내역을 찾지 못했어요. 카드사 "승인내역 조회" 엑셀이 맞는지 확인해 주세요.</span><br>`;
-        return;
-      }
-      const i = state.files.findIndex(f => f.name === file.name);   // 같은 이름이면 새 파일로 교체
-      if (i >= 0) state.files[i] = { name: file.name, period, tx }; else state.files.push({ name: file.name, period, tx });
-      render();
-    } catch (err) {
-      hint.innerHTML += `<span class="err">${esc(file.name)} 파일을 읽지 못했어요. 카드사에서 받은 원본 엑셀을 그대로 올려 주세요.</span><br>`;
+      msgs.push(found ? `${esc(f.name)} ${got}건` : `<span class="err">${esc(f.name)}: 승인내역 표를 찾지 못했어요. 카드사 "승인내역 조회" 엑셀이 맞는지 확인해 주세요.</span>`);
+    } catch (e) {
+      msgs.push(`<span class="err">${esc(f.name)}: 파일을 읽지 못했어요. 카드사 원본 엑셀을 그대로 올려 주세요.</span>`);
     }
-  };
-  reader.readAsArrayBuffer(file);
-}
-
-function allTx() {
-  const seen = new Set(), out = [];
-  for (const f of state.files) {
-    for (const t of f.tx) { if (seen.has(t.id)) continue; seen.add(t.id); out.push(t); }   // 여러 파일에 같은 건이 있으면 한 번만
   }
-  return out;
+  const rows = [...byId.values()];
+  try {
+    // excluded(제외 표시)는 보내지 않으므로 이미 저장된 건은 표시가 그대로 유지됨
+    for (let i = 0; i < rows.length; i += 500) await q(sb.from('transactions').upsert(rows.slice(i, i + 500), { onConflict: 'id' }));
+  } catch (e) { hint.innerHTML = `<span class="err">저장하지 못했어요: ${esc(e.message)}</span>`; return; }
+  const months = [...new Set(rows.map(r => r.month))].sort();
+  hint.innerHTML = `${msgs.join(' · ')} → 저장 ${rows.length}건${months.length ? ` (${months.join(', ')})` : ''}${skipped ? ` · 등록 안 된 카드 ${skipped}건은 건너뜀` : ''}`;
+  if (months.length && !months.includes(state.month)) state.month = months[months.length - 1];
+  await run(loadMonth); render();
 }
 
-function totals(tx) {
-  const used = tx.reduce((s, t) => s + t.net, 0);
-  const excl = tx.filter(t => state.excluded.has(t.id)).reduce((s, t) => s + t.net, 0);
-  return { used, excl, count: tx.filter(t => !t.cancelled).length };
+// ---------- 계산 ----------
+function deptOf(l4) { const c = state.cards.find(x => x.last4 === l4); return c ? c.department_id || '' : ''; }
+function stats() {
+  const by = {};
+  const get = id => (by[id] ||= { used: 0, excl: 0, manual: 0, count: 0 });
+  for (const t of state.tx) {
+    const s = get(deptOf(t.card_last4));
+    s.used += Number(t.net); if (t.excluded) s.excl += Number(t.net); if (!t.cancelled) s.count++;
+  }
+  for (const a of state.adj) get(a.department_id || '').manual += Number(a.amount);
+  const total = { used: 0, excl: 0, manual: 0, count: 0 };
+  Object.values(by).forEach(s => { for (const k in total) total[k] += s[k]; });
+  const team = s => s.used - s.excl - s.manual;
+  return { by, total, team };
+}
+function level(limit, used) {
+  if (!limit) return { lvl: 'none', pct: 0, label: '한도 미입력' };
+  const pct = Math.max(0, used / limit * 100);
+  if (used > limit) return { lvl: 'bad', pct: 100, label: '한도 초과' };
+  return pct >= 80 ? { lvl: 'warn', pct, label: `${pct.toFixed(0)}% · 주의` } : { lvl: 'ok', pct, label: `${pct.toFixed(0)}% 사용` };
 }
 
-function cardHTML(c, list) {
-  const t = totals(list);
-  const rows = list.map(x => {
-    const ex = state.excluded.has(x.id);
-    const cls = x.cancelled ? 'cancelled' : ex ? 'excluded' : '';
-    const tags = (x.cancelled ? '<span class="tag cancel">취소</span>' : '') + (!x.cancelled && x.status === '미접수' ? '<span class="tag pend">미접수</span>' : '');
-    const btn = x.cancelled ? '' : `<button class="toggle" data-id="${esc(x.id)}" aria-pressed="${ex}">${ex ? '제외됨' : '제외'}</button>`;
-    return `<tr class="${cls}"><td class="d">${esc(x.date)}</td><td class="m">${esc(x.merchant)}${tags}</td><td class="a">${won(x.amount)}</td><td class="c">${btn}</td></tr>`;
-  }).join('');
-  return `
-  <article class="panel card">
-    <div class="card-head">
-      <h2>${esc(c.name)}<span class="card-no">${c.no}</span></h2>
-      <div class="card-sum">${won(t.used - t.excl)}${t.excl ? `<small>제외 ${minusWon(t.excl)}</small>` : ''}</div>
+// ---------- 화면 ----------
+function renderSetup() {
+  $('#root').innerHTML = `
+  <div class="panel pad narrow">
+    <h1>민정 팀케어카드 한도체크</h1>
+    <p class="note">Supabase 연결 정보를 넣어주세요. 대시보드 → Project Settings → API 에 있어요. 이 브라우저에만 기억돼요. 모두가 같이 쓰려면 config.js 에 넣어 배포하세요.</p>
+    <form id="setup-form" class="pad" style="padding:0">
+      <div class="field"><label for="cfg-url">Project URL</label><input id="cfg-url" type="text" required></div>
+      <div class="field"><label for="cfg-key">anon public key</label><input id="cfg-key" type="text" required></div>
+      <button class="primary" type="submit">연결</button>
+    </form>
+  </div>`;
+  $('#setup-form').addEventListener('submit', e => {
+    e.preventDefault();
+    try { localStorage.setItem('tc.config', JSON.stringify({ url: $('#cfg-url').value.trim(), key: $('#cfg-key').value.trim() })); } catch {}
+    start();
+  });
+}
+
+function renderLogin(msg = '') {
+  $('#root').innerHTML = `
+  <div class="panel pad narrow">
+    <h1>민정 팀케어카드 한도체크</h1>
+    <form id="login-form" class="pad" style="padding:0">
+      <div class="field"><label for="email">이메일</label><input id="email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="password">비밀번호</label><input id="password" type="password" autocomplete="current-password" required></div>
+      <button class="primary" type="submit">로그인</button>
+      <p class="note">${msg ? `<span class="err">${esc(msg)}</span>` : '계정은 관리자가 Supabase 에서 만들어 드려요.'}</p>
+    </form>
+  </div>`;
+  $('#login-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
+    if (error) renderLogin('이메일 또는 비밀번호가 맞지 않아요.');
+  });
+}
+
+function renderShell() {
+  $('#root').innerHTML = `
+  <header>
+    <h1 id="hq-title"></h1>
+    <div class="who">
+      <span class="monthnav"><button id="prev" aria-label="이전 달">‹</button><b id="month"></b><button id="next" aria-label="다음 달">›</button></span>
+      <span id="me"></span><button id="logout">로그아웃</button>
     </div>
-    <div class="tx-wrap"><table><tbody>${rows || '<tr><td class="empty">불러온 파일에 이 카드 내역이 없어요.</td></tr>'}</tbody></table></div>
-  </article>`;
+  </header>
+  <div class="panel bar" id="bar">
+    <label class="upload" for="files">카드사 엑셀 올리기<input id="files" type="file" accept=".xls,.xlsx,.csv" multiple></label>
+    <span id="hint">여러 파일을 한꺼번에 선택하거나 여기에 끌어다 놓으세요. 등록된 카드 내역만 저장하고, 이미 올린 건은 중복 없이 갱신돼요.</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="overview">현황</button>
+    <button role="tab" data-tab="tx">승인내역 · 차감</button>
+    <button role="tab" data-tab="settings">설정</button>
+  </nav>
+  <main id="view"></main>`;
+  $('#prev').onclick = () => changeMonth(-1);
+  $('#next').onclick = () => changeMonth(1);
+  $('#logout').onclick = () => sb.auth.signOut();
+  $('#files').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadFiles(f); });
+  const bar = $('#bar');
+  bar.addEventListener('dragover', e => { e.preventDefault(); bar.classList.add('drag'); });
+  bar.addEventListener('dragleave', () => bar.classList.remove('drag'));
+  bar.addEventListener('drop', e => { e.preventDefault(); bar.classList.remove('drag'); uploadFiles([...e.dataTransfer.files]); });
+  document.querySelectorAll('[data-tab]').forEach(b => (b.onclick = () => { state.tab = b.dataset.tab; render(); }));
+  const view = $('#view');
+  view.addEventListener('click', onClick);
+  view.addEventListener('change', onChange);
+  view.addEventListener('submit', onSubmit);
 }
+
+async function changeMonth(k) { state.month = shiftMonth(state.month, k); await run(loadMonth); render(); }
 
 function render() {
-  const loaded = state.files;
-  document.getElementById('flist').innerHTML = loaded.map((f, i) =>
-    `<li><b>${esc(f.name)}</b>${f.tx.length}건<button class="x" data-file="${i}" aria-label="${esc(f.name)} 빼기">×</button></li>`).join('');
-  const up = document.getElementById('up');
-  up.classList.toggle('loaded', loaded.length > 0);
-  up.firstChild.nodeValue = loaded.length ? '파일 추가' : '파일 선택';
-  const periods = [...new Set(loaded.map(f => f.period).filter(Boolean))];
-  document.getElementById('period').innerHTML = periods.length ? `조회기간 <b>${esc(periods.join(' / '))}</b>` : '';
+  if (!$('#view')) renderShell();
+  $('#hq-title').innerHTML = `${esc(state.settings.hq_name || '본부')} 팀케어 한도<small>민정 팀케어카드 한도체크</small>`;
+  $('#month').textContent = state.month;
+  $('#me').textContent = state.session?.user?.email || '';
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
+  $('#view').innerHTML = { overview: viewOverview, tx: viewTx, settings: viewSettings }[state.tab]();
+}
 
-  const main = document.getElementById('main');
-  if (!loaded.length) {
-    main.innerHTML = '<div class="panel start"><p class="empty">한도를 입력하고 카드사 엑셀을 불러오면 여기에 합계와 카드별 승인내역이 나와요.</p></div>';
-    return;
-  }
-
-  const tx = allTx();
-  const t = totals(tx);
-  const manual = state.manual.reduce((s, m) => s + m.amount, 0);
-  const team = t.used - t.excl - manual;
-  const limit = state.limit;
-  const remain = limit - team;
-  const pct = limit ? Math.max(0, Math.min(100, team / limit * 100)) : 0;
-  const lvl = !limit ? 'none' : remain < 0 ? 'bad' : pct >= 80 ? 'warn' : 'ok';
-  const label = { none: '한도 미입력', ok: `${pct.toFixed(0)}% 사용`, warn: `${pct.toFixed(0)}% 사용 · 주의`, bad: '한도 초과' }[lvl];
-
-  const byCard = CARDS.map(c => {
-    const list = tx.filter(x => x.card === c.no);
-    const s = totals(list);
-    return { c, list, net: s.used - s.excl };
-  });
-
-  const manualItems = state.manual.map((m, i) =>
-    `<li><span>${esc(m.memo || '수기 차감')}</span><span class="amt">-${won(m.amount)}</span><button class="x" data-i="${i}" aria-label="삭제">×</button></li>`).join('');
-
-  main.innerHTML = `
+function viewOverview() {
+  const s = stats();
+  const hq = budgetFor('hq')?.amount || 0;
+  const used = s.team(s.total);
+  const L = level(hq, used);
+  const assigned = state.departments.reduce((n, d) => n + (budgetFor(d.id)?.amount || 0), 0);
+  const rows = state.departments.map(d => {
+    const st = s.by[d.id] || { used: 0, excl: 0, manual: 0, count: 0 };
+    const lim = budgetFor(d.id)?.amount || 0, u = s.team(st), l = level(lim, u);
+    return `<tr><td>${esc(d.name)}</td><td>${esc(d.manager)}</td><td class="a">${lim ? won(lim) : '—'}</td><td class="a">${won(u)}</td>
+      <td class="a ${lim && u > lim ? 'neg' : ''}">${lim ? won(lim - u) : '—'}</td><td class="c"><span class="state ${l.lvl}">${l.label}</span></td></tr>`;
+  }).join('');
+  const un = s.by[''];
+  const unRow = un && (un.used || un.manual) ? `<tr><td colspan="3" class="err">부서 미지정 카드</td><td class="a">${won(s.team(un))}</td><td colspan="2"></td></tr>` : '';
+  return `
   <div style="display:grid;gap:20px">
-    <section class="panel summary">
+    <section class="panel pad">
       <div class="sum-top">
-        <div class="remain"><small>유통사업부 팀케어 잔여한도</small><div class="big ${limit && remain < 0 ? 'neg' : ''}">${limit ? won(remain) : '—'}</div></div>
-        <span class="state ${lvl}">${label}</span>
+        <div class="remain"><small>${esc(state.settings.hq_name || '본부')} 통합 잔여한도 · ${state.month}</small><div class="big ${hq && used > hq ? 'neg' : ''}">${hq ? won(hq - used) : '—'}</div></div>
+        <span class="state ${L.lvl}">${L.label}</span>
       </div>
-      <div class="meter"><i class="${lvl === 'bad' ? 'bad' : lvl === 'warn' ? 'warn' : ''}" style="width:${pct}%"></i></div>
-      <div class="sum-grid">
-        <dl class="calc">
-          <dt>카드 총 사용 (${t.count}건, 취소 제외)</dt><dd>${won(t.used)}</dd>
-          <dt>다른 한도 사용 (제외 표시)</dt><dd class="minus">${minusWon(t.excl)}</dd>
-          <dt>수기 차감</dt><dd class="minus">${minusWon(manual)}</dd>
-          <dt class="total">팀케어 사용액</dt><dd class="total">${won(team)}</dd>
-          <dt>한도</dt><dd>${limit ? won(limit) : '미입력'}</dd>
-        </dl>
-        <dl class="calc">
-          ${byCard.map(b => `<dt>${esc(b.c.name)} ${b.c.no}</dt><dd>${won(b.net)}</dd>`).join('')}
-        </dl>
-      </div>
+      <div class="meter"><i class="${L.lvl === 'bad' ? 'bad' : L.lvl === 'warn' ? 'warn' : ''}" style="width:${L.pct}%"></i></div>
+      <dl class="calc">
+        <dt>카드 총 사용 (${s.total.count}건, 취소 제외)</dt><dd>${won(s.total.used)}</dd>
+        <dt>다른 한도 사용 (제외 표시)</dt><dd class="minus">${minusWon(s.total.excl)}</dd>
+        <dt>수기 차감</dt><dd class="minus">${minusWon(s.total.manual)}</dd>
+        <dt class="total">팀케어 사용액</dt><dd class="total">${won(used)}</dd>
+        <dt>본부 통합 한도</dt><dd>${hq ? won(hq) : '미입력 (설정 탭)'}</dd>
+        <dt>부서 배정 합계</dt><dd>${won(assigned)}${hq && assigned > hq ? ' <span class="err">· 본부 한도 초과</span>' : ''}</dd>
+      </dl>
+      ${state.tx.length ? '' : `<p class="note">${state.month} 에 저장된 내역이 없어요. 카드사 엑셀을 올려주세요.</p>`}
     </section>
-
-    <section class="panel section">
-      <h3>수기 차감 (마이너스)</h3>
-      <form class="manual-form" id="manual-form">
-        <div class="field"><label for="memo">메모</label><input type="text" id="memo"></div>
-        <div class="field"><label for="amt">금액 (원)</label><input type="number" id="amt" min="1" step="1" required></div>
-        <button class="btn-minus" type="submit" style="align-self:end">− 빼기</button>
-      </form>
-      ${manualItems ? `<ul class="manual-list">${manualItems}</ul>` : '<p class="empty">한 건 중 일부 금액만 뺄 때 메모와 금액을 넣으세요. 건 전체는 아래 목록에서 "제외"를 누르면 돼요.</p>'}
+    <section class="panel">
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>부서</th><th>팀장</th><th class="a">배정 한도</th><th class="a">사용액</th><th class="a">잔여</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="empty">설정 탭에서 부서를 추가해 주세요.</td></tr>'}${unRow}</tbody>
+      </table></div>
     </section>
-
-    <div class="cards">${byCard.map(b => cardHTML(b.c, b.list)).join('')}</div>
   </div>`;
 }
 
-// 이벤트
-const limitEl = document.getElementById('limit');
-limitEl.addEventListener('input', () => {
-  const v = num(limitEl.value);
-  state.limit = v;
-  limitEl.value = v ? v.toLocaleString('ko-KR') : '';
-  render();
-});
-function loadFiles(files) {
-  document.getElementById('hint').innerHTML = '';
-  [...files].forEach(loadFile);
+function deptOptions(sel, withAll) {
+  return (withAll ? `<option value="">전체 부서</option>` : '') +
+    state.departments.map(d => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}${d.manager ? ' · ' + esc(d.manager) : ''}</option>`).join('');
 }
-document.getElementById('files').addEventListener('change', e => {
-  loadFiles(e.target.files);
-  e.target.value = '';
-});
-document.getElementById('flist').addEventListener('click', e => {
-  const x = e.target.closest('[data-file]');
-  if (x) { state.files.splice(+x.dataset.file, 1); render(); }
-});
-const bar = document.querySelector('.bar');
-bar.addEventListener('dragover', e => { e.preventDefault(); bar.classList.add('drag'); });
-bar.addEventListener('dragleave', () => bar.classList.remove('drag'));
-bar.addEventListener('drop', e => { e.preventDefault(); bar.classList.remove('drag'); loadFiles(e.dataTransfer.files); });
-const main = document.getElementById('main');
-main.addEventListener('click', e => {
-  const tg = e.target.closest('.toggle');
-  if (tg) { const id = tg.dataset.id; state.excluded.has(id) ? state.excluded.delete(id) : state.excluded.add(id); render(); return; }
-  const x = e.target.closest('.x');
-  if (x) { state.manual.splice(+x.dataset.i, 1); render(); }
-});
-main.addEventListener('submit', e => {
-  e.preventDefault();
-  const amount = num(document.getElementById('amt').value);
-  if (amount <= 0) return;
-  state.manual.push({ memo: document.getElementById('memo').value.trim(), amount });
-  render();
-});
 
-render();
+function txRows(list) {
+  return list.map(x => {
+    const cls = x.cancelled ? 'cancelled' : x.excluded ? 'excluded' : '';
+    const tags = (x.cancelled ? '<span class="tag cancel">취소</span>' : '') + (!x.cancelled && x.status === '미접수' ? '<span class="tag pend">미접수</span>' : '');
+    const btn = x.cancelled ? '' : `<button class="toggle" data-ex="${esc(x.id)}" aria-pressed="${x.excluded}">${x.excluded ? '제외됨' : '제외'}</button>`;
+    return `<tr class="${cls}"><td class="d">${esc(x.used_at.slice(5))}</td><td>${esc(x.merchant)}${tags}</td><td class="a">${won(x.amount)}</td><td class="c">${btn}</td></tr>`;
+  }).join('');
+}
+
+function viewTx() {
+  const s = stats();
+  const depts = [...state.departments, { id: '', name: '부서 미지정', manager: '' }]
+    .filter(d => !state.deptFilter || d.id === state.deptFilter);
+  const blocks = depts.map(d => {
+    const cards = state.cards.filter(c => (c.department_id || '') === d.id);
+    const adj = state.adj.filter(a => (a.department_id || '') === d.id);
+    if (d.id === '' && !cards.length && !adj.length) return '';
+    const st = s.by[d.id] || { used: 0, excl: 0, manual: 0 };
+    const body = cards.map(c => {
+      const list = state.tx.filter(t => t.card_last4 === c.last4);
+      return `<tr><td colspan="4" class="card-label">${esc(c.holder || '카드')} ${c.last4} · ${list.length}건</td></tr>${txRows(list)}`;
+    }).join('');
+    const adjList = adj.map(a => `<li><span>${esc(a.memo || '수기 차감')}</span><span class="amt">-${won(a.amount)}</span><button class="x" data-del-adj="${a.id}" aria-label="삭제">×</button></li>`).join('');
+    return `
+    <article class="panel dept">
+      <div class="dept-head"><h2>${esc(d.name)}<span>${esc(d.manager)}</span></h2><div class="dept-sum">${won(s.team(st))}</div></div>
+      <div class="tbl-wrap"><table><tbody>${body || '<tr><td class="empty">등록된 카드가 없어요.</td></tr>'}</tbody></table></div>
+      ${adjList ? `<div class="pad"><ul class="manual-list">${adjList}</ul></div>` : ''}
+    </article>`;
+  }).join('');
+  return `
+  <div style="display:grid;gap:20px">
+    <section class="panel pad">
+      <h3>수기 차감 (마이너스)</h3>
+      <form id="adj-form" class="form-row">
+        <div class="field"><label for="adj-dept">부서</label><select id="adj-dept">${deptOptions(state.deptFilter)}</select></div>
+        <div class="field"><label for="adj-memo">메모</label><input id="adj-memo" type="text"></div>
+        <div class="field"><label for="adj-amt">금액 (원)</label><input id="adj-amt" class="money" type="number" min="1" step="1" required></div>
+        <button class="btn-minus" type="submit">− 빼기</button>
+      </form>
+      <p class="note">한 건 중 일부 금액만 뺄 때 쓰세요. 건 전체는 아래 목록에서 "제외"를 누르면 돼요.</p>
+    </section>
+    <div class="field" style="max-width:280px"><label for="dept-filter">보기</label><select id="dept-filter">${deptOptions(state.deptFilter, true)}</select></div>
+    ${blocks}
+  </div>`;
+}
+
+function viewSettings() {
+  const hq = budgetFor('hq');
+  const inherit = b => b && b.from !== state.month ? `<span class="note">${b.from}부터 같은 금액</span>` : '';
+  const deptRows = state.departments.map(d => {
+    const b = budgetFor(d.id);
+    return `<tr>
+      <td><input type="text" value="${esc(d.name)}" data-dept="${d.id}" data-col="name" aria-label="부서명"></td>
+      <td><input type="text" value="${esc(d.manager)}" data-dept="${d.id}" data-col="manager" aria-label="팀장"></td>
+      <td><input type="text" inputmode="numeric" class="money" value="${b ? b.amount.toLocaleString('ko-KR') : ''}" data-budget="${d.id}" aria-label="배정 한도">${inherit(b)}</td>
+      <td class="c"><button class="x" data-del-dept="${d.id}" aria-label="부서 삭제">×</button></td></tr>`;
+  }).join('');
+  const cardRows = state.cards.map(c => `<tr>
+      <td class="d">${c.last4}</td>
+      <td><input type="text" value="${esc(c.holder)}" data-card="${c.last4}" data-col="holder" aria-label="사용자"></td>
+      <td><select data-card="${c.last4}" data-col="department_id" aria-label="부서"><option value="">미지정</option>${deptOptions(c.department_id || '')}</select></td>
+      <td class="c"><button class="x" data-del-card="${c.last4}" aria-label="카드 삭제">×</button></td></tr>`).join('');
+  return `
+  <div class="settings">
+    <section class="panel pad">
+      <h3>본부 · ${state.month} 한도</h3>
+      <div class="form-row">
+        <div class="field"><label for="hq-name">본부 이름</label><input id="hq-name" type="text" value="${esc(state.settings.hq_name || '')}"></div>
+        <div class="field"><label for="hq-budget">본부 통합 한도 (원)</label><input id="hq-budget" type="text" inputmode="numeric" class="money" value="${hq ? hq.amount.toLocaleString('ko-KR') : ''}" data-budget="hq"></div>
+      </div>
+      <p class="note">한도는 지금 보고 있는 달(${state.month})부터 적용되고, 바꾸기 전까지 다음 달에도 같은 금액이 이어져요. ${inherit(hq)}</p>
+      <h3>부서 · 팀장 · 배정 한도</h3>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>부서</th><th>팀장</th><th class="a">배정 한도 (원)</th><th></th></tr></thead>
+        <tbody>${deptRows || '<tr><td colspan="4" class="empty">아직 부서가 없어요.</td></tr>'}</tbody>
+      </table></div>
+      <form id="dept-form" class="form-row">
+        <div class="field"><label for="new-dept">새 부서</label><input id="new-dept" type="text" required></div>
+        <div class="field"><label for="new-manager">팀장</label><input id="new-manager" type="text"></div>
+        <button type="submit">부서 추가</button>
+      </form>
+    </section>
+    <section class="panel pad">
+      <h3>카드</h3>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>끝 4자리</th><th>사용자</th><th>부서</th><th></th></tr></thead>
+        <tbody>${cardRows || '<tr><td colspan="4" class="empty">아직 카드가 없어요.</td></tr>'}</tbody>
+      </table></div>
+      <form id="card-form" class="form-row">
+        <div class="field"><label for="new-card">끝 4자리</label><input id="new-card" type="text" inputmode="numeric" maxlength="4" required></div>
+        <div class="field"><label for="new-holder">사용자</label><input id="new-holder" type="text"></div>
+        <div class="field"><label for="new-card-dept">부서</label><select id="new-card-dept"><option value="">미지정</option>${deptOptions('')}</select></div>
+        <button type="submit">카드 추가</button>
+      </form>
+      <p class="note">엑셀을 올리면 여기 등록된 카드 내역만 저장돼요. 카드의 부서를 바꾸면 지난 내역도 바뀐 부서로 집계돼요.</p>
+    </section>
+  </div>`;
+}
+
+// ---------- 이벤트 ----------
+function armDelete(t) {   // 삭제는 두 번 눌러야 실행
+  if (t.dataset.confirm === '1') return true;
+  t.dataset.confirm = '1'; t.textContent = '삭제?'; t.classList.add('err');
+  return false;
+}
+
+function onClick(e) {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.ex) return run(async () => {
+    const x = state.tx.find(r => r.id === t.dataset.ex);
+    await q(sb.from('transactions').update({ excluded: !x.excluded }).eq('id', x.id));
+    x.excluded = !x.excluded; render();
+  });
+  if (t.dataset.delAdj) return run(async () => {
+    await q(sb.from('adjustments').delete().eq('id', t.dataset.delAdj));
+    state.adj = state.adj.filter(a => a.id !== t.dataset.delAdj); render();
+  });
+  if (t.dataset.delDept && armDelete(t)) return run(async () => {
+    await q(sb.from('budgets').delete().eq('scope', t.dataset.delDept));
+    await q(sb.from('departments').delete().eq('id', t.dataset.delDept));
+    await loadAll(); render();
+  });
+  if (t.dataset.delCard && armDelete(t)) return run(async () => {
+    await q(sb.from('cards').delete().eq('last4', t.dataset.delCard));
+    await loadAll(); render();
+  });
+}
+
+function onChange(e) {
+  const el = e.target;
+  if (el.id === 'dept-filter') { state.deptFilter = el.value; render(); return; }
+  if (el.id === 'hq-name') return run(async () => {
+    await q(sb.from('settings').upsert({ key: 'hq_name', value: el.value.trim() }, { onConflict: 'key' }));
+    state.settings.hq_name = el.value.trim(); render(); toast('저장했어요');
+  });
+  if (el.dataset.budget) return run(async () => {
+    const row = { month: state.month, scope: el.dataset.budget, amount: num(el.value) };
+    await q(sb.from('budgets').upsert(row, { onConflict: 'month,scope' }));
+    state.budgets = state.budgets.filter(b => !(b.month === row.month && b.scope === row.scope)).concat(row);
+    render(); toast(`${state.month}부터 한도를 저장했어요`);
+  });
+  if (el.dataset.dept) return run(async () => {
+    const v = el.value.trim();
+    await q(sb.from('departments').update({ [el.dataset.col]: v }).eq('id', el.dataset.dept));
+    state.departments.find(d => d.id === el.dataset.dept)[el.dataset.col] = v; toast('저장했어요');
+  });
+  if (el.dataset.card) return run(async () => {
+    const v = el.dataset.col === 'department_id' ? (el.value || null) : el.value.trim();
+    await q(sb.from('cards').update({ [el.dataset.col]: v }).eq('last4', el.dataset.card));
+    state.cards.find(c => c.last4 === el.dataset.card)[el.dataset.col] = v; toast('저장했어요');
+  });
+}
+
+function onSubmit(e) {
+  e.preventDefault();
+  const f = e.target;
+  if (f.id === 'adj-form') return run(async () => {
+    const amount = num($('#adj-amt').value); if (amount <= 0) return;
+    const [row] = await q(sb.from('adjustments').insert({ month: state.month, department_id: $('#adj-dept').value || null, memo: $('#adj-memo').value.trim(), amount }).select());
+    state.adj.push(row); render();
+  });
+  if (f.id === 'dept-form') return run(async () => {
+    await q(sb.from('departments').insert({ name: $('#new-dept').value.trim(), manager: $('#new-manager').value.trim(), sort: state.departments.length + 1 }));
+    await loadAll(); render();
+  });
+  if (f.id === 'card-form') return run(async () => {
+    const l4 = $('#new-card').value.trim();
+    if (!/^\d{4}$/.test(l4)) { toast('카드 끝 4자리 숫자를 넣어주세요'); return; }
+    await q(sb.from('cards').upsert({ last4: l4, holder: $('#new-holder').value.trim(), department_id: $('#new-card-dept').value || null }, { onConflict: 'last4' }));
+    await loadAll(); render();
+  });
+}
+
+// ---------- 시작 ----------
+async function start() {
+  const cfg = loadConfig();
+  if (!cfg) return renderSetup();
+  sb = window.supabase.createClient(cfg.url, cfg.key);
+  const onSession = async session => {
+    state.session = session;
+    if (!session) return renderLogin();
+    try { await loadAll(); $('#root').innerHTML = ''; render(); }
+    catch (e) { $('#root').innerHTML = `<div class="panel pad narrow"><p class="err">데이터를 불러오지 못했어요: ${esc(e.message)}</p><p class="note">Supabase SQL Editor 에서 supabase/schema.sql 을 실행했는지 확인해 주세요.</p></div>`; }
+  };
+  const { data } = await sb.auth.getSession();
+  await onSession(data.session);
+  sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'SIGNED_IN' && state.session?.user?.id === session?.user?.id) return;   // 탭 전환 때 다시 오는 로그인 이벤트는 무시
+    if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') onSession(session);
+  });
+}
+start();
 </script>
 </body>
 </html>
