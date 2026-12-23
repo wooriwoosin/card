@@ -165,7 +165,7 @@ async function q(p) { const { data, error } = await p; if (error) throw error; r
 async function run(fn) { try { await fn(); } catch (e) { console.error(e); toast('저장하지 못했어요: ' + (e.message || e)); } }
 
 // ---------- 상태 ----------
-// 주소 끝에 ?view 를 붙이면 보기 전용(팀 공유용): 업로드 · 설정 · 제외 · 차감 버튼을 숨김
+// 주소 끝에 ?view 를 붙이면 팀 공유용 한도 안내 화면: 그 달의 한도만 보여주고 사용내역 · 금액은 불러오지도 않음
 const VIEW = new URLSearchParams(location.search).has('view');
 
 const state = {
@@ -177,7 +177,7 @@ async function loadAll() {
   const [settings, departments, cards, budgets] = await Promise.all([
     q(sb.from('settings').select('*')),
     q(sb.from('departments').select('*').order('sort').order('created_at')),
-    q(sb.from('cards').select('*').order('last4')),
+    VIEW ? [] : q(sb.from('cards').select('*').order('last4')),
     q(sb.from('budgets').select('*'))
   ]);
   state.settings = Object.fromEntries(settings.map(r => [r.key, r.value]));
@@ -185,6 +185,7 @@ async function loadAll() {
   await loadMonth();
 }
 async function loadMonth() {
+  if (VIEW) return;
   const [tx, adj] = await Promise.all([
     q(sb.from('transactions').select('*').eq('month', state.month).order('used_at', { ascending: false })),
     q(sb.from('adjustments').select('*').eq('month', state.month).order('created_at'))
@@ -363,25 +364,25 @@ function renderShell() {
     <h1 id="hq-title"></h1>
     <div class="who">
       <span class="monthnav"><button id="prev" aria-label="이전 달">‹</button><b id="month"></b><button id="next" aria-label="다음 달">›</button></span>
-      ${VIEW ? '' : '<button id="share">팀 공유 링크 복사</button>'}
+      ${VIEW ? '' : '<button id="share">팀 공유 링크 복사 (한도만)</button>'}
     </div>
   </header>
   ${VIEW ? '' : `<div class="panel bar" id="bar">
     <label class="upload" for="files">카드사 엑셀 올리기<input id="files" type="file" accept=".xls,.xlsx,.csv" multiple></label>
     <span id="hint">여러 파일을 한꺼번에 선택하거나 여기에 끌어다 놓으세요. 등록된 카드 내역만 저장하고, 이미 올린 건은 중복 없이 갱신돼요.</span>
   </div>`}
-  <nav class="tabs" role="tablist">
+  ${VIEW ? '' : `<nav class="tabs" role="tablist">
     <button role="tab" data-tab="overview">현황</button>
-    <button role="tab" data-tab="tx">${VIEW ? '승인내역' : '승인내역 · 차감'}</button>
-    ${VIEW ? '' : '<button role="tab" data-tab="settings">설정</button>'}
-  </nav>
+    <button role="tab" data-tab="tx">승인내역 · 차감</button>
+    <button role="tab" data-tab="settings">설정</button>
+  </nav>`}
   <main id="view"></main>`;
   $('#prev').onclick = () => changeMonth(-1);
   $('#next').onclick = () => changeMonth(1);
   if (!VIEW) {
     $('#share').onclick = () => {
       const url = location.origin + location.pathname + '?view';
-      navigator.clipboard.writeText(url).then(() => toast('보기 전용 링크를 복사했어요: ' + url), () => toast('이 주소를 공유하세요: ' + url));
+      navigator.clipboard.writeText(url).then(() => toast('한도 안내 링크를 복사했어요: ' + url), () => toast('이 주소를 공유하세요: ' + url));
     };
     $('#files').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadFiles(f); });
     const bar = $('#bar');
@@ -403,8 +404,7 @@ function render() {
   $('#hq-title').innerHTML = `${esc(state.settings.hq_name || '본부')} 팀케어 한도<small>민정 팀케어카드 한도체크</small>`;
   $('#month').textContent = state.month;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
-  if (VIEW && state.tab === 'settings') state.tab = 'overview';
-  $('#view').innerHTML = { overview: viewOverview, tx: viewTx, settings: viewSettings }[state.tab]();
+  $('#view').innerHTML = VIEW ? viewLimits() : { overview: viewOverview, tx: viewTx, settings: viewSettings }[state.tab]();
 }
 
 function viewOverview() {
@@ -448,6 +448,28 @@ function viewOverview() {
   </div>`;
 }
 
+// 팀 공유용: 그 달의 본부 · 부서 한도만
+function viewLimits() {
+  const hq = budgetFor('hq');
+  const rows = state.departments.map(d => {
+    const b = budgetFor(d.id);
+    return `<tr><td>${esc(d.name)}</td><td>${esc(d.manager)}</td><td class="a">${b ? won(b.amount) : '—'}</td></tr>`;
+  }).join('');
+  return `
+  <div style="display:grid;gap:20px">
+    <section class="panel pad">
+      <div class="remain"><small>${esc(state.settings.hq_name || '본부')} 통합 한도 · ${state.month}</small><div class="big">${hq ? won(hq.amount) : '—'}</div></div>
+      ${hq ? '' : `<p class="note">${state.month} 한도가 아직 정해지지 않았어요.</p>`}
+    </section>
+    <section class="panel">
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>부서</th><th>팀장</th><th class="a">배정 한도</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="3" class="empty">아직 부서가 없어요.</td></tr>'}</tbody>
+      </table></div>
+    </section>
+  </div>`;
+}
+
 function deptOptions(sel, withAll) {
   return (withAll ? `<option value="">전체 부서</option>` : '') +
     state.departments.map(d => `<option value="${d.id}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}${d.manager ? ' · ' + esc(d.manager) : ''}</option>`).join('');
@@ -457,7 +479,7 @@ function txRows(list) {
   return list.map(x => {
     const cls = x.cancelled ? 'cancelled' : x.excluded ? 'excluded' : '';
     const tags = (x.cancelled ? '<span class="tag cancel">취소</span>' : '') + (!x.cancelled && x.status === '미접수' ? '<span class="tag pend">미접수</span>' : '');
-    const btn = x.cancelled ? '' : VIEW ? (x.excluded ? '<span class="tag cancel">다른 한도</span>' : '') : `<button class="toggle" data-ex="${esc(x.id)}" aria-pressed="${x.excluded}">${x.excluded ? '제외됨' : '제외'}</button>`;
+    const btn = x.cancelled ? '' : `<button class="toggle" data-ex="${esc(x.id)}" aria-pressed="${x.excluded}">${x.excluded ? '제외됨' : '제외'}</button>`;
     return `<tr class="${cls}"><td class="d">${esc(x.used_at.slice(5))}</td><td>${esc(x.merchant)}${tags}</td><td class="a">${won(x.amount)}</td><td class="c">${btn}</td></tr>`;
   }).join('');
 }
@@ -475,7 +497,7 @@ function viewTx() {
       const list = state.tx.filter(t => t.card_last4 === c.last4);
       return `<tr><td colspan="4" class="card-label">${esc(c.holder || '카드')} ${c.last4} · ${list.length}건</td></tr>${txRows(list)}`;
     }).join('');
-    const adjList = adj.map(a => `<li><span>${esc(a.memo || '수기 차감')}</span><span class="amt">-${won(a.amount)}</span>${VIEW ? '<span></span>' : `<button class="x" data-del-adj="${a.id}" aria-label="삭제">×</button>`}</li>`).join('');
+    const adjList = adj.map(a => `<li><span>${esc(a.memo || '수기 차감')}</span><span class="amt">-${won(a.amount)}</span><button class="x" data-del-adj="${a.id}" aria-label="삭제">×</button></li>`).join('');
     return `
     <article class="panel dept">
       <div class="dept-head"><h2>${esc(d.name)}<span>${esc(d.manager)}</span></h2><div class="dept-sum">${won(s.team(st))}</div></div>
@@ -485,7 +507,7 @@ function viewTx() {
   }).join('');
   return `
   <div style="display:grid;gap:20px">
-    ${VIEW ? '' : `<section class="panel pad">
+    <section class="panel pad">
       <h3>수기 차감 (마이너스)</h3>
       <form id="adj-form" class="form-row">
         <div class="field"><label for="adj-dept">부서</label><select id="adj-dept">${deptOptions(state.deptFilter)}</select></div>
@@ -494,7 +516,7 @@ function viewTx() {
         <button class="btn-minus" type="submit">− 빼기</button>
       </form>
       <p class="note">한 건 중 일부 금액만 뺄 때 쓰세요. 건 전체는 아래 목록에서 "제외"를 누르면 돼요.</p>
-    </section>`}
+    </section>
     <div class="field" style="max-width:280px"><label for="dept-filter">보기</label><select id="dept-filter">${deptOptions(state.deptFilter, true)}</select></div>
     ${blocks}
   </div>`;
