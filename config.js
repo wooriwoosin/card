@@ -3,5 +3,5 @@
 // 비워두면 앱 첫 화면에서 직접 입력할 수 있습니다(그 브라우저에만 기억).
 window.TEAMCARE_CONFIG = {
   supabaseUrl: 'https://iwfiilgjiqkdsuybqwwk.supabase.co',
-  supabaseAnonKey: ''
+  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml3ZmlpbGdqaXFrZHN1eWJxd3drIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEyNjM2NzQsImV4cCI6MjEwNjgzOTY3NH0.b1MBBua7k1onRaDcvOXmXQhQru7fzIBpuA-xShX7gmE'
 };
