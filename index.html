@@ -94,6 +94,7 @@ button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid v
 .meter i.warn { background: var(--warn); } .meter i.bad { background: var(--bad); }
 .calc { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; font-size: .88rem; margin: 0; max-width: 520px; }
 .calc dt { color: var(--muted); }
+.calc dd input { width: 110px; display: inline-block; }
 .calc dd { margin: 0; text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 .calc .minus { color: var(--minus); }
 .calc .total { border-top: 1px solid var(--line); padding-top: 4px; font-weight: 700; color: var(--fg); }
@@ -460,23 +461,50 @@ function render() {
 
 const unitLabel = u => `${esc(u.name)}<span class="kind">${esc(u.kind)}</span>`;
 
+// 화면은 3단으로 나눔: 본부 한도 / 사업부 한도 / 팀 한도
+function levels() {
+  const hq = hqUnit();
+  if (!hq) return null;
+  const kids = childrenOf(hq.id);
+  return {
+    hq,
+    hqLumps: kids.filter(u => u.kind === '직속'),
+    depts: kids.filter(u => u.kind !== '직속').map(d => ({ d, teams: flatTree(d.id) }))
+  };
+}
+const inp = (u, col, val, label, cls = 'num') =>
+  `<input class="money ${cls}" type="text" inputmode="numeric" value="${val ? Number(val).toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="${col}" aria-label="${esc(u.name)} ${label}">`;
+const shareBtns = u => `<span class="share"><button class="small" data-notice="${u.id}">문구 복사</button><button class="small" data-link="${u.id}">링크</button></span>`;
+const bget = u => budgetFor(u.id) || { headcount: 0, per_person: 0, lump: 0 };
+const allocCell = u => {
+  const lim = limitFor(u.id), alloc = childAlloc(u.id);
+  if (!childrenOf(u.id).length) return '';
+  return `${won(alloc)}${alloc > lim ? '<span class="note err">한도 초과 배정</span>' : `<span class="note">남음 ${won(lim - alloc)}</span>`}`;
+};
+
 function viewOverview() {
-  const s = stats(), hq = hqUnit();
-  const hqLimit = hq ? limitFor(hq.id) : 0;
+  const s = stats(), g = levels();
+  if (!g) return '<p class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</p>';
+  const hqLimit = limitFor(g.hq.id);
   const used = s.team(s.total);
   const L = level(hqLimit, used);
-  const rows = flatTree().map(({ u, depth }) => {
-    const lim = limitFor(u.id), st = s.rolled(u.id), uu = s.team(st), l = level(lim, uu);
-    return `<tr class="lv${depth}"><td>${unitLabel(u)}</td><td>${esc(u.leader)}</td><td class="a">${lim ? won(lim) : '—'}</td><td class="a">${won(uu)}</td>
+  const row = (u, cls = '') => {
+    const lim = limitFor(u.id), uu = s.team(s.rolled(u.id)), l = level(lim, uu);
+    return `<tr class="${cls}"><td>${esc(u.name)}</td><td>${esc(u.leader)}</td><td class="a">${lim ? won(lim) : '—'}</td><td class="a">${won(uu)}</td>
       <td class="a ${lim && uu > lim ? 'neg' : ''}">${lim ? won(lim - uu) : '—'}</td><td class="c"><span class="state ${l.lvl}">${l.label}</span></td></tr>`;
-  }).join('');
+  };
+  const head = first => `<thead><tr><th>${first}</th><th>담당</th><th class="a">한도</th><th class="a">사용액</th><th class="a">잔여</th><th></th></tr></thead>`;
+  const own = s.own[g.hq.id] ? s.team(s.own[g.hq.id]) : 0;
   const un = s.unassigned;
-  const unRow = un && (un.used || un.manual) ? `<tr><td colspan="3" class="err">조직 미지정 카드</td><td class="a">${won(s.team(un))}</td><td colspan="2"></td></tr>` : '';
+  const teamBody = g.depts.filter(x => x.teams.length).map(({ d, teams }) =>
+    `<tr><td colspan="6" class="card-label">${esc(d.name)}</td></tr>` + teams.map(({ u, depth }) => row(u, depth ? 'lv2' : '')).join('')).join('')
+    + (g.hqLumps.length ? `<tr><td colspan="6" class="card-label">${esc(g.hq.name)} 직속</td></tr>` + g.hqLumps.map(u => row(u)).join('') : '');
   return `
   <div class="stack">
     <section class="panel pad">
+      <h3>① ${esc(g.hq.name)} 한도</h3>
       <div class="sum-top">
-        <div class="remain"><small>${esc(hq ? hq.name : '본부')} 통합 잔여한도 · ${state.month}</small><div class="big ${hqLimit && used > hqLimit ? 'neg' : ''}">${hqLimit ? won(hqLimit - used) : '—'}</div></div>
+        <div class="remain"><small>본부 통합 잔여한도 · ${state.month}</small><div class="big ${hqLimit && used > hqLimit ? 'neg' : ''}">${hqLimit ? won(hqLimit - used) : '—'}</div></div>
         <span class="state ${L.lvl}">${L.label}</span>
       </div>
       <div class="meter"><i class="${L.lvl === 'bad' ? 'bad' : L.lvl === 'warn' ? 'warn' : ''}" style="width:${L.pct}%"></i></div>
@@ -486,14 +514,18 @@ function viewOverview() {
         <dt>수기 차감</dt><dd class="minus">${minusWon(s.total.manual)}</dd>
         <dt class="total">팀케어 사용액</dt><dd class="total">${won(used)}</dd>
         <dt>본부 통합 한도</dt><dd>${hqLimit ? won(hqLimit) : '미입력'}</dd>
+        ${own ? `<dt>└ 본부 카드(민정 · 해성) 사용</dt><dd>${won(own)}</dd>` : ''}
+        ${un && (un.used || un.manual) ? `<dt class="err">└ 조직 미지정 카드 사용</dt><dd>${won(s.team(un))}</dd>` : ''}
       </dl>
       ${state.tx.length ? '' : `<p class="note">${state.month} 에 저장된 내역이 아직 없어요.</p>`}
     </section>
     <section class="panel">
-      <div class="tbl-wrap"><table>
-        <thead><tr><th>조직</th><th>담당</th><th class="a">한도</th><th class="a">사용액 (하위 포함)</th><th class="a">잔여</th><th></th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="6" class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</td></tr>'}${unRow}</tbody>
-      </table></div>
+      <div class="unit-head"><h2>② 사업부 한도<span>팀 사용액 포함</span></h2></div>
+      <div class="tbl-wrap"><table>${head('사업부')}<tbody>${g.depts.map(({ d }) => row(d)).join('')}</tbody></table></div>
+    </section>
+    <section class="panel">
+      <div class="unit-head"><h2>③ 팀 한도</h2></div>
+      <div class="tbl-wrap"><table>${head('팀')}<tbody>${teamBody || '<tr><td colspan="6" class="empty">팀이 없어요.</td></tr>'}</tbody></table></div>
     </section>
   </div>`;
 }
@@ -552,35 +584,85 @@ function viewTx() {
 }
 
 function viewLimits() {
-  const rows = flatTree().map(({ u, depth }) => {
-    const b = budgetFor(u.id) || { headcount: 0, per_person: 0, lump: 0, from: '' };
-    const lim = limitFor(u.id), kids = childrenOf(u.id).length, alloc = childAlloc(u.id);
-    const inherit = b.from && b.from !== state.month ? `<span class="note">${b.from} 값 이어짐</span>` : '';
-    return `<tr class="lv${depth}">
-      <td>${unitLabel(u)}${u.note ? `<span class="note">${esc(u.note)}</span>` : ''}</td>
-      <td>${esc(u.leader)}</td>
-      <td class="a"><input class="money num" type="text" inputmode="numeric" value="${b.headcount || ''}" data-b="${u.id}" data-col="headcount" aria-label="${esc(u.name)} 직속 인원"></td>
-      <td class="a">${u.kind === '직속' ? '<span class="note">위 조직에 포함</span>' : totalCount(u.id) + '명'}</td>
-      <td class="a"><input class="money amt" type="text" inputmode="numeric" value="${b.per_person ? b.per_person.toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="per_person" aria-label="${esc(u.name)} 1인 금액"></td>
-      <td class="a"><input class="money amt" type="text" inputmode="numeric" value="${b.lump ? b.lump.toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="lump" aria-label="${esc(u.name)} 일괄 금액"></td>
-      <td class="a"><b>${lim ? won(lim) : '—'}</b>${inherit}</td>
-      <td class="a ${kids && alloc > lim ? 'neg' : ''}">${kids ? won(alloc) + (alloc > lim ? '<span class="note err">한도 초과 배정</span>' : `<span class="note">남음 ${won(lim - alloc)}</span>`) : ''}</td>
-      <td class="c"><span class="share"><button class="small" data-notice="${u.id}">문구 복사</button><button class="small" data-link="${u.id}">링크</button></span></td>
-    </tr>`;
+  const g = levels();
+  if (!g) return '<p class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</p>';
+  const hq = g.hq, hb = bget(hq), hqLim = limitFor(hq.id);
+  const inherit = u => { const b = budgetFor(u.id); return b && b.from !== state.month ? `<span class="note">${b.from} 값 이어짐</span>` : ''; };
+  const deptAlloc = g.depts.reduce((n, { d }) => n + limitFor(d.id), 0);
+  const lumpAlloc = g.hqLumps.reduce((n, u) => n + limitFor(u.id), 0);
+  const hqLeft = hqLim - deptAlloc - lumpAlloc;
+
+  const deptRows = g.depts.map(({ d }) => {
+    const b = bget(d), teamCnt = totalCount(d.id) - ownCount(d.id);
+    return `<tr>
+      <td><b>${esc(d.name)}</b>${d.note ? `<span class="note">${esc(d.note)}</span>` : ''}</td><td>${esc(d.leader)}</td>
+      <td class="a">${inp(d, 'headcount', b.headcount, '부서 직속 인원')}</td>
+      <td class="a">${teamCnt}명</td>
+      <td class="a"><b>${totalCount(d.id)}명</b></td>
+      <td class="a">${inp(d, 'per_person', b.per_person, '1인 금액', 'amt')}</td>
+      <td class="a"><b>${limitFor(d.id) ? won(limitFor(d.id)) : '—'}</b>${inherit(d)}</td>
+      <td class="a ${childAlloc(d.id) > limitFor(d.id) ? 'neg' : ''}">${allocCell(d)}</td>
+      <td class="c">${shareBtns(d)}</td></tr>`;
   }).join('');
+
+  const teamRow = (u, depth) => {
+    const b = bget(u);
+    if (u.kind === '직속') return `<tr>
+      <td>${esc(u.name)}<span class="kind">일괄</span>${u.note ? `<span class="note">${esc(u.note)}</span>` : ''}</td><td>${esc(u.leader)}</td>
+      <td class="a"><span class="note">위 조직 인원에 포함</span></td>
+      <td class="a">${inp(u, 'lump', b.lump, '일괄 금액', 'amt')}<span class="note">일괄 금액</span></td>
+      <td class="a"><b>${limitFor(u.id) ? won(limitFor(u.id)) : '—'}</b>${inherit(u)}</td>
+      <td class="c">${shareBtns(u)}</td></tr>`;
+    const sub = totalCount(u.id) !== ownCount(u.id) ? `<span class="note">하위 팀 포함 ${totalCount(u.id)}명</span>` : '';
+    return `<tr class="${depth ? 'lv2' : ''}">
+      <td>${esc(u.name)}</td><td>${esc(u.leader)}</td>
+      <td class="a">${inp(u, 'headcount', b.headcount, '팀원 수')}${sub}</td>
+      <td class="a">${inp(u, 'per_person', b.per_person, '1인 금액', 'amt')}</td>
+      <td class="a"><b>${limitFor(u.id) ? won(limitFor(u.id)) : '—'}</b>${inherit(u)}</td>
+      <td class="c">${shareBtns(u)}</td></tr>`;
+  };
+  const teamBody = g.depts.filter(x => x.teams.length).map(({ d, teams }) =>
+    `<tr><td colspan="6" class="card-label">${esc(d.name)} · 사업부 한도 ${won(limitFor(d.id))}</td></tr>` + teams.map(({ u, depth }) => teamRow(u, depth)).join('')).join('');
+
   return `
   <div class="stack">
     <section class="panel pad">
-      <h3>${monthLabel(state.month)} 한도</h3>
-      <p class="note"><b>직속 인원</b>에는 그 조직에 바로 속한 사람 수만 넣으세요(하위 팀 인원은 빼고). 예: 사업운영본부 6, 유통사업부 3. <b>총 인원</b>은 하위 팀 인원까지 더해서 자동으로 계산돼요.</p>
-      <p class="note">한도 = 총 인원 × 1인 금액(본부 · 사업부 6만원, 팀 3만원). 팀원 수까지 모두 넣으면 본부 통합 한도는 전체 인원 × 6만원이 돼요. "직속" 묶음은 일괄 금액만 정하고, 인원은 위 조직 직속 인원에 이미 들어 있어 다시 더하지 않아요.</p>
-      <p class="note">이번 달(${state.month})부터 적용되고, 바꾸기 전까지 다음 달에도 같은 값이 이어져요.</p>
-      <p class="note">"문구 복사"는 그 조직과 하위 배정 한도만 담은 안내 문구를, "링크"는 그 조직 한도만 보이는 페이지 주소를 복사해요. 사용액은 들어가지 않아요.</p>
+      <p class="note">인원은 <b>그 조직에 바로 속한 사람</b>만 넣으세요. 팀원 수는 팀장 포함, 사업부 직속 인원은 팀에 속하지 않은 부서원(부서장 포함)이에요. 본부 직속 인원은 사업부에 속하지 않은 본부원이에요.</p>
+      <p class="note">팀 인원은 사업부로, 사업부 인원은 본부로 자동으로 더해져요. 본부 한도 = 전체 인원 × 6만원, 사업부 한도 = 사업부 총 인원 × 6만원, 팀 한도 = 팀원 × 3만원. 값은 ${state.month}부터 적용되고 다음 달에도 이어져요.</p>
     </section>
+
     <section class="panel">
+      <div class="unit-head"><h2>① ${esc(hq.name)} 한도<span>${esc(hq.leader)}</span></h2>${shareBtns(hq)}</div>
+      <div class="pad">
+        <div class="remain"><small>본부 통합 한도 · ${monthLabel(state.month)}</small><div class="big">${hqLim ? won(hqLim) : '—'}</div></div>
+        <p class="note">${formula(hq.id)}</p>
+        <dl class="calc">
+          <dt>본부 직속 인원 ${hq.note ? `<span class="note">${esc(hq.note.replace(/^본부 직속:\s*/, ''))}</span>` : ''}</dt><dd>${inp(hq, 'headcount', hb.headcount, '본부 직속 인원')} 명</dd>
+          ${g.depts.map(({ d }) => `<dt>${esc(d.name)}</dt><dd>${totalCount(d.id)}명</dd>`).join('')}
+          <dt class="total">본부 총 인원</dt><dd class="total">${totalCount(hq.id)}명</dd>
+          <dt>1인 금액</dt><dd>${inp(hq, 'per_person', hb.per_person, '1인 금액', 'amt')} 원</dd>
+        </dl>
+        <dl class="calc">
+          <dt>사업부 배정 합계</dt><dd>${won(deptAlloc)}</dd>
+          ${g.hqLumps.map(u => `<dt>${esc(u.name)}${u.note ? ` <span class="note">${esc(u.note)}</span>` : ''}</dt><dd>${inp(u, 'lump', bget(u).lump, '일괄 금액', 'amt')} 원</dd>`).join('')}
+          <dt class="total">본부 몫 남음</dt><dd class="total ${hqLeft < 0 ? 'err' : ''}">${won(hqLeft)}</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="unit-head"><h2>② 사업부 한도<span>총 인원 = 직속 + 팀 인원</span></h2></div>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>조직</th><th>담당</th><th class="a">직속 인원</th><th class="a">총 인원</th><th class="a">1인 금액</th><th class="a">일괄 금액</th><th class="a">한도</th><th class="a">하위 배정 합계</th><th class="c">팀장에게 보내기</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="9" class="empty">조직 · 카드 탭에서 조직을 추가해 주세요.</td></tr>'}</tbody>
+        <thead><tr><th>사업부</th><th>부서장</th><th class="a">직속 인원</th><th class="a">팀 인원</th><th class="a">총 인원</th><th class="a">1인 금액</th><th class="a">사업부 한도</th><th class="a">팀 배정</th><th class="c">보내기</th></tr></thead>
+        <tbody>${deptRows}</tbody>
+      </table></div>
+    </section>
+
+    <section class="panel">
+      <div class="unit-head"><h2>③ 팀 한도</h2></div>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>팀</th><th>팀장</th><th class="a">팀원 수</th><th class="a">1인 금액</th><th class="a">팀 한도</th><th class="c">보내기</th></tr></thead>
+        <tbody>${teamBody || '<tr><td colspan="6" class="empty">팀이 없어요.</td></tr>'}</tbody>
       </table></div>
     </section>
   </div>`;
