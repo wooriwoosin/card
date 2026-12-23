@@ -57,19 +57,19 @@ create table if not exists adjustments (
   department_id uuid   references departments(id) on delete cascade,
   memo          text   not null default '',
   amount        bigint not null check (amount > 0),
-  created_at    timestamptz not null default now(),
-  created_by    uuid default auth.uid()
+  created_at    timestamptz not null default now()
 );
 create index if not exists adjustments_month_idx on adjustments (month);
 
--- 로그인한 사용자만 읽고 쓸 수 있게
+-- 로그인 없이 쓰는 앱: 주소(anon 키)를 가진 사람은 누구나 읽고 쓸 수 있음
 do $$
 declare t text;
 begin
   foreach t in array array['settings','departments','cards','budgets','transactions','adjustments'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists "signed in users" on %I', t);
-    execute format('create policy "signed in users" on %I for all to authenticated using (true) with check (true)', t);
+    execute format('drop policy if exists "app access" on %I', t);
+    execute format('create policy "app access" on %I for all to anon, authenticated using (true) with check (true)', t);
   end loop;
 end $$;
 
