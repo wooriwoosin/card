@@ -225,6 +225,10 @@ tr.excluded .toggle { background:var(--minus); border-color:var(--minus); color:
 }
 .mi .sm { display:none; }
 .m-only { display:none; }
+td.left b, td.left { color:var(--accent); }
+table.rt td:nth-child(2) { white-space:nowrap; }
+td.left.neg, td.left.neg b { color:var(--bad); }
+tr.total-row td, tbody tr.total-row:hover td { background:#f8f9fb; font-weight:700; border-top:1px solid var(--line); }
 @media (max-width:760px) {
   .m-only { display:inline; } .m-hide { display:none !important; }
   table.rt tr { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px 10px; padding:12px 14px; }
@@ -619,6 +623,8 @@ const inp = (u, col, val, label, cls = 'num') =>
   `<input class="money ${cls}" type="text" inputmode="numeric" value="${val ? Number(val).toLocaleString('ko-KR') : ''}" data-b="${u.id}" data-col="${col}" aria-label="${esc(u.name)} ${label}">`;
 const shareBtns = u => `<span class="share"><button class="small" data-notice="${u.id}">문구 복사</button><button class="small" data-link="${u.id}">링크</button></span>`;
 const bget = u => budgetFor(u.id) || { headcount: 0, per_person: 0, lump: 0 };
+// 사업부 한도에서 팀(하위 조직)에 배정하고 남은 금액 = 사업부가 직접 쓰는 몫
+const leftOf = u => limitFor(u.id) - childAlloc(u.id);
 const allocCell = u => {
   const lim = limitFor(u.id), alloc = childAlloc(u.id);
   if (!childrenOf(u.id).length) return '';
@@ -746,9 +752,15 @@ function viewLimits() {
       <td class="a"><b>${totalCount(d.id)}명</b></td>
       <td class="a">${inp(d, 'per_person', b.per_person, '1인 금액', 'amt')}</td>
       <td class="a"><b>${limitFor(d.id) ? won(limitFor(d.id)) : '—'}</b>${inherit(d)}</td>
-      <td class="a ${childAlloc(d.id) > limitFor(d.id) ? 'neg' : ''}">${allocCell(d)}</td>
+      <td class="a">${won(childAlloc(d.id))}</td>
+      <td class="a left ${leftOf(d) < 0 ? 'neg' : ''}"><b>${won(leftOf(d))}</b>${leftOf(d) < 0 ? '<span class="note err">초과 배정</span>' : ''}</td>
       <td class="c">${shareBtns(d)}</td></tr>`;
   }).join('');
+  const sum = f => g.depts.reduce((n, { d }) => n + f(d), 0);
+  const deptTotal = `<tr class="total-row">
+      <td>사업부 합계</td><td></td><td class="a">${sum(d => ownCount(d.id))}명</td><td class="a">${sum(d => totalCount(d.id) - ownCount(d.id))}명</td><td class="a">${sum(d => totalCount(d.id))}명</td><td class="m-hide"></td>
+      <td class="a">${won(sum(d => limitFor(d.id)))}</td><td class="a">${won(sum(d => childAlloc(d.id)))}</td>
+      <td class="a left ${sum(leftOf) < 0 ? 'neg' : ''}">${won(sum(leftOf))}</td><td></td></tr>`;
 
   const teamRow = (u, depth) => {
     const b = bget(u);
@@ -767,7 +779,7 @@ function viewLimits() {
       <td class="c">${shareBtns(u)}</td></tr>`;
   };
   const teamBody = g.depts.filter(x => x.teams.length).map(({ d, teams }) =>
-    `<tr><td colspan="6" class="card-label">${esc(d.name)} · 사업부 한도 ${won(limitFor(d.id))}</td></tr>` + teams.map(({ u, depth }) => teamRow(u, depth)).join('')).join('');
+    `<tr><td colspan="6" class="card-label">${esc(d.name)} · 사업부 한도 ${won(limitFor(d.id))} − 팀 배정 ${won(childAlloc(d.id))} = 남은 한도 <span class="${leftOf(d) < 0 ? 'err' : ''}">${won(leftOf(d))}</span></td></tr>` + teams.map(({ u, depth }) => teamRow(u, depth)).join('')).join('');
 
   return `
   <div class="stack">
@@ -798,8 +810,8 @@ function viewLimits() {
     <section class="panel">
       <div class="unit-head"><h2><span class="num">2</span>사업부 한도<span>총 인원 = 직속 + 팀 인원</span></h2></div>
       <div class="tbl-wrap"><table class="rt">
-        <thead><tr><th>사업부</th><th>부서장</th><th class="a">직속 인원</th><th class="a">팀 인원</th><th class="a">총 인원</th><th class="a">1인 금액</th><th class="a">사업부 한도</th><th class="a">팀 배정</th><th class="c">보내기</th></tr></thead>
-        <tbody>${deptRows}</tbody>
+        <thead><tr><th>사업부</th><th>부서장</th><th class="a">직속 인원</th><th class="a">팀 인원</th><th class="a">총 인원</th><th class="a">1인 금액</th><th class="a">사업부 한도</th><th class="a">팀 배정</th><th class="a">남은 한도</th><th class="c">보내기</th></tr></thead>
+        <tbody>${deptRows}${deptTotal}</tbody>
       </table></div>
     </section>
 
